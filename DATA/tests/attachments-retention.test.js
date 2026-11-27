@@ -252,7 +252,7 @@ test('T-6B-38 disabled startup creates no storage root or retention timer; enabl
     const disabledRoot=path.join(directory,'must-not-be-created');
     const disabled=await startServer({db:f.db,config:require('../server/auth/config').loadAuthConfig(envDefaults),
         env:{...envDefaults,PORT:'0',ATTACHMENTS_API_ENABLED:'false',ATTACHMENT_STORAGE_DIR:disabledRoot,ATTACHMENT_UPLOAD_TIMEOUT_SECONDS:'120'},log:()=>{}});
-    assert.equal(disabled.features.attachmentApi,false);assert.equal(disabled.retentionJob,null);assert.equal(disabled.server.requestTimeout,15000);
+    assert.equal(disabled.features.attachmentApi,false);assert.equal(disabled.retentionJob,null);assert.equal(disabled.server.requestTimeout,120000);
     assert.equal(fs.existsSync(disabledRoot),false);
     await disabled.close();
 

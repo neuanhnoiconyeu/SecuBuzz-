@@ -20,7 +20,7 @@ Status values: NOT STARTED / IN PROGRESS / IMPLEMENTED / VERIFIED / BLOCKED / DE
 
 - [x] Inspect AI handler/store interfaces and DATA app hooks
 - [x] Mount `/api/ai/consent` + `/api/ai/requests` in the combined runtime
-- [x] Durable AI usage store + forward migration `0015-ai-usage.sql`
+- [x] Durable AI usage store + forward migration `0018-ai-usage.sql`
 - [x] Production config wiring (fail closed when disabled); Messenger content refused
 - [x] AI tests + integration verification (`DATA/tests/ai-http.test.js`, `ai-usage-store.test.js`)
 - [ ] Full client/server suites after integration (Phase D)

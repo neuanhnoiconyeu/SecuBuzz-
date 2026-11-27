@@ -139,7 +139,7 @@ this repository change.
 
 The Gemini AI API is mounted at `/api/ai` in the combined DATA/realtime runtime and is disabled unless
 `AI_REMOTE_ENABLED=true`. With the default it answers `503 AI_DISABLED`; an invalid enabled
-configuration fails closed. Migration `0015-ai-usage.sql` adds durable quota/consent tables; it runs
+configuration fails closed. Migration `0018-ai-usage.sql` adds durable quota/consent tables; it runs
 automatically on first start and does not change earlier migrations.
 
 Required server variables when enabling (secrets never in `NEXT_PUBLIC_*`):

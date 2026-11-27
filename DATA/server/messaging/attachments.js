@@ -40,7 +40,7 @@ function createEncryptedAttachmentService({db,auth,conversations,groups=null,opt
     function conversationRead(context,cid,work){
         if(kindOf(cid)==='group'){groupAvailable();
             return groups.groupRead(context,actor=>{groups.visibleGroup(actor,cid);return work();});}
-        return db.transaction(()=>{conversations.authorizeInTransaction(context,cid,{interaction:true});return work();}).deferred();
+        return db.transaction(()=>{conversations.authorizeInTransaction(context,cid);return work();}).deferred();
     }
     function checkMessage(cid,mid,actor,version){
         const b=batch(cid,mid),rows=files(cid,mid,actor);
@@ -164,6 +164,10 @@ function createEncryptedAttachmentService({db,auth,conversations,groups=null,opt
         download(context,id,query){
             if(!uuid(id))v.invalid();v.query(query,[]);
             const row=get(id);if(!row||row.status!=='ready'||!row.message_id)fail('NOT_FOUND',404);
+            // Local group-aware authorization is retained. For direct conversations
+            // conversationRead starts a deferred transaction and uses the upstream
+            // historical-read authorization (blocks still hide the conversation);
+            // for group conversations it uses groups.groupRead.
             return conversationRead(context,row.conversation_id,()=>{
                 const m=message(row.conversation_id,row.client_message_id);
                 if(!m||m.deleted_at!==null||m.sender_id!==row.uploaded_by||m.message_id!==row.message_id)fail('NOT_FOUND',404);

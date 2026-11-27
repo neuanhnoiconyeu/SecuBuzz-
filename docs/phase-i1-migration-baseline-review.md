@@ -12,7 +12,7 @@ runner, or security assertion was changed.
 | File | Applied change |
 | --- | --- |
 | `DATA/tests/migrations.test.js` | expected versions `[1..13]` → `[1..16]` (line 14) |
-| `DATA/tests/conversations-migrations.test.js` | append `0014-group-key-epochs.sql`, `0015-ai-usage.sql`, `0016-password-reset.sql` (line 21) |
+| `DATA/tests/conversations-migrations.test.js` | append `0017-group-key-epochs.sql`, `0018-ai-usage.sql`, `0019-password-reset.sql` (line 21) |
 | `DATA/tests/messaging-migrations.test.js` | append the three migrations (line 11) |
 | `DATA/tests/social-migrations.test.js` | append the three migrations (line 25) |
 | `DATA/tests/auth-migrations.test.js` | remove the two non-permitted trailing blank lines; list line unchanged from prior authorized DC-01 update |

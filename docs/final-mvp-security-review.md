@@ -76,7 +76,7 @@ DATA (API/persistence):
 `DATA/server/routes/groups.js`; `DATA/server/groups/service.js`;
 `DATA/server/e2ee/groupService.js`, `groupRepository.js`, `groupDirectory.js`, `protocol.js`, `service.js`;
 `DATA/server/database/groupRepository.js`;
-`DATA/server/database/migrations/0007-recipient-keys.sql`, `0014-group-key-epochs.sql`;
+`DATA/server/database/migrations/0007-recipient-keys.sql`, `0017-group-key-epochs.sql`;
 `DATA/server/auth/{validation,config,service,security}.js`;
 `DATA/server/features/{config,gate}.js`; `DATA/server/start.js`.
 
@@ -139,7 +139,7 @@ messaging activation.
 - **Source:** `DATA/server/messaging/group.js:132-201` (prep tx → async verify → write tx rechecking
   `membership_revision` at ~174); `server/src/e2ee/groupEvaluation.ts:98`
   (`verifyGroupMessageSync` exported but unused by DATA runtime);
-  `DATA/server/database/migrations/0014-group-key-epochs.sql` (`group_message_proof_insert`
+  `DATA/server/database/migrations/0017-group-key-epochs.sql` (`group_message_proof_insert`
   enforces sender-device *active* at insert).
 - **Violated requirement:** `docs/od19-group-encryption-proposal.md:42-43` claims sending
   "revalidate[s] current membership, device status and epoch state transactionally".

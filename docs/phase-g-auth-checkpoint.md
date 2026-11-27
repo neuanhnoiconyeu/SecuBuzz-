@@ -14,7 +14,7 @@
 
 - `client/tmp/phaseG-auth-data.log`, `phaseG-reset2.log`, `phaseG-combined.log`, `phaseG-client3.log`,
   `phaseG-migrations.log`.
-- Migration `0016-password-reset.sql`; durable token digests, single-use, 15-minute default expiry.
+- Migration `0019-password-reset.sql`; durable token digests, single-use, 15-minute default expiry.
 - Password policy: `DATA/server/auth/validation.js` (`MIN_PASSWORD_LENGTH=8`), `client/src/auth/authModel.ts`.
 
 ## Blockers / notes

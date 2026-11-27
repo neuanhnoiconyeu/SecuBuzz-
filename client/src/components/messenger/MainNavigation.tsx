@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FolderOpen, LogOut, MessageCircle, MoreHorizontal, ShieldCheck, Sparkles, UserRound, Users, UsersRound } from 'lucide-react';
 import { AfterlifeTooltip } from '@/components/afterlife/AfterlifeTooltip';
 import { ProfileAvatar } from '@/components/profile/ProfileAvatar';
@@ -19,6 +19,7 @@ export interface MainNavigationProps {
   mode?: 'remote' | 'local-demo';
   onSignOut?: () => void;
   isSigningOut?: boolean;
+  profileActions?: ReactNode;
 }
 
 const destinations = [
@@ -59,6 +60,7 @@ export function MainNavigation({
   mode,
   onSignOut,
   isSigningOut = false,
+  profileActions,
 }: MainNavigationProps) {
   const presenceLabel = PRESENCE_OPTIONS.find((option) => option.value === profile?.presencePreference)?.label;
   const remote = mode === 'remote' || profile?.isDemo === false;
@@ -193,6 +195,7 @@ export function MainNavigation({
               <span>{label}</span>
             </button>
           ))}
+          {profileActions ? <div className="messenger-navigation-more-actions">{profileActions}</div> : null}
           {onOpenProfile ? (
             <>
               <span className="messenger-navigation-more-separator" aria-hidden="true" />
@@ -254,6 +257,7 @@ export function MainNavigation({
             </button>
           </AfterlifeTooltip>
         ) : null}
+        {!mobile && profileActions ? <div className="messenger-navigation-profile-actions">{profileActions}</div> : null}
       </div>
     </nav>
   );

@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LogOut } from 'lucide-react';
 import { AfterlifeScene, PixelBadge } from '@/components/afterlife/AfterlifeUI';
+import { Button } from '@/components/ui';
 import { FriendsPage } from '@/components/friends/FriendsPage';
 import { GroupsPage } from '@/components/groups/GroupsPage';
 import { FileManagementCenter } from '@/components/files/FileManagementCenter';
@@ -16,8 +18,13 @@ import { MainNavigation, type MessengerSection } from './MainNavigation';
 import { SecureMessagingSession } from '@/security/e2ee/session';
 import { SecureConversationPanel } from './SecureConversationPanel';
 import { SecureRealtimeWorkspace } from '@/realtime/SecureRealtimeWorkspace';
-import {DirectCallsRuntime} from '@/components/calls/DirectCallsRuntime';
+import {DirectCallsRuntime, useDirectCalls} from '@/components/calls/DirectCallsRuntime';
 import {REAL_ACCOUNT_MESSAGING_CAPABILITIES} from '@/messaging/messagingCapabilities';
+import { useRealtimeNotifications } from '@/hooks/useRealtimeNotifications';
+import { useConversationBuzz } from '@/hooks/useConversationBuzz';
+import { ActivityToast } from './ActivityToast';
+import { NotificationSoundProvider, NotificationSoundToggle, useNotificationAudio } from '@/notifications/NotificationSoundProvider';
+import { useBrowserTabNotifications } from '@/notifications/useBrowserTabNotifications';
 
 interface Resources { version: number; api: SessionApi; profiles: RemoteProfileService; friends: RemoteFriendsService; secure: SecureMessagingSession; live?: SecureRealtimeWorkspace }
 function sectionFromHash(): MessengerSection {
@@ -44,17 +51,30 @@ export function RealMessengerWorkspace({ onOpenVoiceRooms, active = true }: { on
   if(!resources)return <p role="status">Opening your workspace…</p>;
   // Hide the conversation workspace, while the single call layer stays visible over Voice Rooms.
   const content=<div hidden={!active}><ConnectedMessenger key={resources.version} resources={resources} active={active} {...(onOpenVoiceRooms ? { onOpenVoiceRooms } : {})}/></div>;
-  return resources.live&&actor?<DirectCallsRuntime key={resources.version} client={resources.live.transport} user={actor} sessionApi={resources.api} enabled={REAL_ACCOUNT_MESSAGING_CAPABILITIES.directCalls}>{content}</DirectCallsRuntime>:content;
+  return <NotificationSoundProvider key={resources.version} accountId={actor?.id ?? resources.api.actor.id}>
+    {resources.live&&actor?<DirectCallsRuntime key={resources.version} client={resources.live.transport} user={actor} sessionApi={resources.api} enabled={REAL_ACCOUNT_MESSAGING_CAPABILITIES.directCalls}>{content}</DirectCallsRuntime>:content}
+  </NotificationSoundProvider>;
 }
 
 function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources: Resources; onOpenVoiceRooms?: () => void; active: boolean }) {
   const auth = useAuth();
   const profile = useCurrentProfile(resources.profiles);
   const friends = useFriends(resources.friends);
+  useEffect(() => { void resources.live?.refresh().catch(() => {}); }, [resources.live, friends.snapshot]);
   const [section, setSection] = useState<MessengerSection>('chats');
   const [profileOpen, setProfileOpen] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [groupFocus, setGroupFocus] = useState<string | null>(null);
+  const audio = useNotificationAudio();
+  const onIncomingMessage = useCallback((event: NonNullable<ReturnType<SecureRealtimeWorkspace['getSnapshot']>['incomingMessage']>) => audio?.notify('message', JSON.stringify([event.conversationId, event.id])), [audio]);
+  const onIncomingBuzz = useCallback((event: { id: string }) => audio?.notify('buzz', event.id), [audio]);
+  const { snapshot, message, dismissMessage } = useRealtimeNotifications(resources.live, resources.api.actor.id, conversationId, active && section === 'chats', onIncomingMessage);
+  const calls = useDirectCalls();
+  const incomingCall = calls?.signalStatus === 'connected' && !calls.busy && calls.state.phase === 'ringing' &&
+    calls.state.call.direction === 'incoming' && calls.state.call.source === 'transport' ? calls.state.call.kind : null;
+  useBrowserTabNotifications(snapshot.unread, incomingCall);
+  const sendBuzz = useCallback((cid: string) => resources.live!.buzz(cid), [resources.live]);
+  const buzz = useConversationBuzz(snapshot.buzz, active && section === 'chats', resources.live ? sendBuzz : undefined, true, onIncomingBuzz);
   useEffect(() => {
     const update = () => setSection(sectionFromHash());
     update(); window.addEventListener('hashchange', update);
@@ -66,26 +86,26 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
   };
   const loadPublicProfile = useCallback((id: string, signal: AbortSignal) => resources.friends.getPublicProfile(id, signal), [resources.friends]);
   const account = profile.profile ?? auth.user;
+  const accountLabel = account ? `${account.displayName} \u00b7 @${account.username}` : '';
   return <main className="app-shell real-workspace-shell" data-afterlife>
     <AfterlifeScene variant="app" />
-    <div className="messenger-app messenger-app--rail real-messenger">
+    <div className="messenger-app messenger-app--rail real-messenger" data-buzz-active={Boolean(buzz.effectConversation)}>
       <div className="messenger-window-chrome">
         <div className="al3-window-chrome-copy">
           <span className="al3-titlebar-brand">Afterlife</span>
           <span className="al3-titlebar-sub">SecuBuzz</span>
         </div>
         {auth.error && <p role="alert" className="al3-titlebar-alert">{auth.error.message}</p>}
-        {account && <span className="sr-only">{`${account.displayName} \u00b7 @${account.username}`}</span>}
         <span className="al3-window-chrome-status">Signed in</span>
       </div>
       <MainNavigation activeSection={section} onSelect={selectSection} mode="remote"
         profile={profile.profile} profileLoading={profile.isLoading} onOpenProfile={() => setProfileOpen(true)}
         pendingRequestCount={friends.snapshot.incomingRequests.length}
-        onSignOut={() => void auth.logout()} isSigningOut={auth.pending === 'logout'} />
+        profileActions={<NotificationSoundToggle />} />
       <section id="chats" className="messenger-chat-section real-chat-section" hidden={section !== 'chats'} aria-labelledby="real-chats-title">
         <SecureConversationPanel session={resources.secure} live={resources.live} active={active && section === 'chats'} selectedId={conversationId} onSelect={setConversationId} displayName={account?.displayName ?? ''}
           onOpenVoiceRooms={onOpenVoiceRooms} onOpenFriends={() => selectSection('friends')}
-          onNewConversation={() => selectSection('friends')} />
+          onNewConversation={() => selectSection('friends')} buzzController={buzz} />
       </section>
       <section id="friends" className="messenger-friends-section" hidden={section !== 'friends'} aria-labelledby="friends-page-title">
         <FriendsPage controller={friends} currentUser={account} canMessage={() => true}
@@ -130,10 +150,20 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
             <h3>Device enrollment</h3><p>Browser enrollment is explicit in Chats. A saved account session does not by itself prove device trust.</p></article>
         </div>
       </section>
+      <footer className="real-account-footer">
+        <span className="real-account-identity" title={accountLabel}>{accountLabel}</span>
+        {auth.error && <p role="alert">{auth.error.message}</p>}
+        <Button size="sm" variant="ghost" className="real-account-signout" aria-label="Sign out" title="Sign out"
+          leadingIcon={<LogOut size={18} aria-hidden="true" />} loading={auth.pending === 'logout'} disabled={Boolean(auth.pending)} onClick={() => void auth.logout()} />
+      </footer>
     </div>
+    {buzz.notice ? <ActivityToast id={buzz.notice} text={buzz.notice} kind="buzz" onDismiss={buzz.dismiss} />
+      : message && <ActivityToast id={JSON.stringify([message.conversationId, message.id])} text={`New message from ${message.senderName}`} kind="message" onDismiss={dismissMessage}
+        {...(active ? { onOpen: () => { setConversationId(message.conversationId); selectSection('chats'); } } : {})} />}
     <ProfileDialog mode="remote" open={profileOpen} onOpenChange={setProfileOpen} profile={profile.profile}
       isLoading={profile.isLoading} isSaving={profile.isSaving} error={profile.error} fieldErrors={profile.fieldErrors}
-      onRetry={() => void profile.loadProfile()} onSave={profile.updateProfile} onLogout={auth.logout}
+      onRetry={() => void profile.loadProfile()} onSave={profile.updateProfile}
+      onUploadAvatar={profile.uploadAvatar} onRemoveAvatar={profile.removeAvatar} onLogout={auth.logout}
       isLoggingOut={auth.pending === 'logout'} logoutError={auth.error?.message ?? null} />
   </main>;
 }

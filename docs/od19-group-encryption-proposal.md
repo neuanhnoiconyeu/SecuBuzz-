@@ -108,7 +108,7 @@ added.
 
 ## Implemented source and schema changes
 
-- Forward migration `0014-group-key-epochs.sql`: `GroupDeviceKeys`, `GroupKeyWraps`,
+- Forward migration `0017-group-key-epochs.sql`: `GroupDeviceKeys`, `GroupKeyWraps`,
   `GroupMessageProofs`, and a `key_domain`/membership-revision/group-creator extension of the
   immutable epoch ledger. No published migration is rewritten.
 - Group key directory endpoints `GET /api/groups/:id/keys`,

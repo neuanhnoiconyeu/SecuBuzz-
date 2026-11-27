@@ -218,7 +218,7 @@ resolver, room manager and event gate. There is no second realtime server or sec
   message deliveries are refused. Historical epochs the revoked device already held remain readable
   to it (no retroactive revocation), which is inherent to the threat model.
 
-## 7. Schema changes (forward migration `0014-group-key-epochs.sql`)
+## 7. Schema changes (forward migration `0017-group-key-epochs.sql`)
 
 - `ConversationKeyEpochs` gains `key_domain` (`direct`/`group`), nullable `membership_revision`,
   nullable `creator_group_device_key_id`, plus domain/owner guards.
@@ -250,7 +250,7 @@ Server protocol:
 - `server/src/e2ee/index.ts`
 
 DATA:
-- `DATA/server/database/migrations/0014-group-key-epochs.sql`
+- `DATA/server/database/migrations/0017-group-key-epochs.sql`
 - `DATA/server/e2ee/groupRepository.js`
 - `DATA/server/e2ee/groupDirectory.js`
 - `DATA/server/e2ee/groupService.js`

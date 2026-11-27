@@ -36,7 +36,7 @@ Railway runbook.
   DATA's authoritative `sessionResolver` and `csrfVerifier`; routes `/api/ai/consent` and
   `/api/ai/requests`. One route owner; no second server or auth path; disabled/invalid config fails
   closed (`AI_DISABLED` / `AI_NOT_CONFIGURED`).
-- **Durable usage (migration `0015-ai-usage.sql`)**: `AiUsageEvents`, `AiUsageLeases`,
+- **Durable usage (migration `0018-ai-usage.sql`)**: `AiUsageEvents`, `AiUsageLeases`,
   `AiConsentNonces` over the existing SQLite database. Atomic `BEGIN IMMEDIATE` reservation, sliding
   60 s and Pacific-day windows, per-user/per-project RPM/RPD, bounded concurrency, lease expiry
   (crash-safe), release-without-refund, single-use consent nonces surviving restart, and pruning that
@@ -82,7 +82,7 @@ Railway runbook.
 
 ## 6. Persistence and migration changes
 
-- New forward-only migration `DATA/server/database/migrations/0015-ai-usage.sql` (0014 frozen). It adds
+- New forward-only migration `DATA/server/database/migrations/0018-ai-usage.sql` (0014 frozen). It adds
   three operational tables with `ON DELETE RESTRICT` user foreign keys and indexes; no changes to
   earlier objects.
 - Migration runner/checksum, fresh-init and upgrade compatibility verified; the migration ledger now
@@ -190,7 +190,7 @@ MVP-SR-004 and the deferred features need written owner decisions.
 - 100 working-tree status entries: the pre-existing OD-19/MVP/remediation tree plus this batch's AI
   integration, migration 0015, tests and docs. No secrets, databases or private keys are staged
   (nothing is staged or committed).
-- New this batch: `DATA/server/database/migrations/0015-ai-usage.sql`, `DATA/server/ai/usageStore.js`,
+- New this batch: `DATA/server/database/migrations/0018-ai-usage.sql`, `DATA/server/ai/usageStore.js`,
   `DATA/tests/ai-http.test.js`, `DATA/tests/ai-usage-store.test.js`, and the completion/owner/checklist
   docs. Modified: `DATA/server/app.js`, migration/repository tests, `DATA/tests/support/groups.js`,
   `DATA/docs/{schema,migrations,repositories}.md`.

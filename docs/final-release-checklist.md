@@ -48,7 +48,7 @@ migration 0015, durable store, AI tests, migration/test-support/doc updates, and
 Proposed commit groups:
 1. **feat(ai): mount authenticated AI API in the DATA runtime** — `DATA/server/app.js`,
    `DATA/server/ai/usageStore.js`.
-2. **feat(db): durable AI usage migration** — `DATA/server/database/migrations/0015-ai-usage.sql`,
+2. **feat(db): durable AI usage migration** — `DATA/server/database/migrations/0018-ai-usage.sql`,
    migration/schema snapshot test updates, `DATA/docs/{schema,migrations}.md`.
 3. **test(ai): durable store + mounted HTTP integration** — `DATA/tests/ai-usage-store.test.js`,
    `DATA/tests/ai-http.test.js`.

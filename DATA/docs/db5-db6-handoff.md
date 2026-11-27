@@ -12,6 +12,7 @@ Spec: `.kiro/specs/db5-db6-canonical-integration` (requirements, design, tasks).
 
 - Integration base: origin/main `dc6c997952130b02f8b685f9546e9e3c259f1160` (merge of PR #19, the Docker development environment).
 - Functional baseline pinned by tests, checksums and git gates: `d7cd40aafcf8f432d17d3f4a85abb26d19fa9bc3`. PR #19 changed no path under `DATA/`, `server/src/`, `shared/`, `client/src/` or `DATA/server/database/migrations/`, so dc6c997 shares the d7cd40a functional state.
+- Dependency exception: client/package.json adds `motion@14.14.0` for the authorized Phase I.1 Afterlife UI. All other dependency sets remain at d7cd40a.
 - Commits in DB-5B: none. No commit, push or pull request is made without Project_Owner approval; a task ends with a changed working tree.
 - Working tree at the DB-5B entry baseline (2026-11-21), before and after the baseline runs: `git rev-parse HEAD` = `dc6c997952130b02f8b685f9546e9e3c259f1160`; `git status --short`:
 

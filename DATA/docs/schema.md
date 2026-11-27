@@ -1,7 +1,7 @@
 # DATA schema and ERD
 
-Current working-tree schema is version 12 (`0012-groups.sql`); its additive group
-schema is documented below. The existing DB-4B key schema is unchanged:
+Current working-tree schema is version 19 (`0019-password-reset.sql`).
+The additive group schema is documented below. The existing DB-4B key schema is unchanged:
 `0007-recipient-keys.sql` adds DeviceKeys
 (public signing/agreement points, self-signature, account ownership, stable deviceId,
 monotonic keyVersion and active/superseded/revoked status), ConversationKeyEpochs
@@ -52,6 +52,9 @@ DB-4B adds `0006-encrypted-message-lifecycle.sql` to the existing Messages table
 | AuthChallenges | Anonymous pre-session proof verifiers; PK challenge_hash | Hash-only nonce/CSRF storage, integer issue/expiry times; expiry index. No authenticated user association. |
 | AuthRateLimits | Durable shared fixed-window counters; PK bucket_hash | Hashed source/identifier/account keys, integer times/attempt count; expiry index. Independent infrastructure table. |
 | SocialRevisions | DB-3 user-scoped version; PK/FK user_id to Users | Nonnegative integer updated transactionally for visible social changes; supports coherent paginated snapshots, not relationship copies or a global activity count. |
+| UserProfileAvatars | PK/FK `user_id` to Users | Opaque storage key, allowlisted image MIME type, bounded byte size, content digest and update time. Foreign key is restrictive; avatar file replacement/removal is explicit service behavior. |
+| ConversationThemes | PK/FK `conversation_id` to Conversations; nullable `updated_by` FK to Users | Allowlisted theme ID and update time. Foreign keys are restrictive. |
+| ConversationNicknames | Composite PK `(conversation_id,target_user_id)`; optional `updated_by` FK to Users | Bounded nonblank display nickname and update time. Foreign keys are restrictive. |
 
 The schema does not encode full business authorization. DB-3 must enforce block restrictions and atomic friendship transitions. DB-5 must enforce invitations, history visibility, owner transfer, at least one owner, and authorized leave/removal. Membership rows are retained to keep historical sender and receipt references valid. Rejoining and multiple membership intervals need an agreed DB-5 policy. Profile length/content rules require API validation in DB-3. Timestamp syntax outside session integers remains a trusted DAL caller responsibility.
 
@@ -103,7 +106,12 @@ Encryption metadata is stored unchanged: algorithm, version, encoding, IV, ciphe
 | 11 | `0011-encrypted-message-revisions.sql` |
 | 12 | `0012-groups.sql` |
 | 13 | `0013-attachment-lifecycle.sql` |
-| 14 | `0014-group-key-epochs.sql` |
+| 14 | `0014-voice-rooms.sql` |
+| 15 | `0015-conversation-customization.sql` |
+| 16 | `0016-customization-retention.sql` |
+| 17 | `0017-group-key-epochs.sql` |
+| 18 | `0018-ai-usage.sql` |
+| 19 | `0019-password-reset.sql` |
 
 ### Added tables
 
@@ -172,16 +180,6 @@ Schema presence is not authorization. The repository exposes a managed group onl
 
 ## Version 13 attachment lifecycle migration
 
-`0014-group-key-epochs.sql` adds the OD-19 group key ledger. It adds a `key_domain` column to the
-immutable `ConversationKeyEpochs` ledger plus nullable `membership_revision` and
-`creator_group_device_key_id`, creates `GroupDeviceKeys` (X25519/Ed25519 key pairs certified by an
-enrolled direct P-256 device), `GroupKeyWraps` (HPKE-wrapped group keys for the exact active
-recipient device set) and `GroupMessageProofs` (the authenticated version-3 group sender and epoch
-state for a stored ciphertext). Group messages keep the existing `Messages` row and `key_id`
-foreign key; the storage tag remains `envelope_version` 2 while the group wire format is version 3.
-The migration is additive, preserves every direct-message row, and adds domain guards so a direct
-epoch cannot be used in a group and a group epoch cannot be used in a direct conversation.
-
 `0013-attachment-lifecycle.sql` extends the existing shared `Attachments` table; it does not create a second attachment store. It adds nullable `integrity_digest`, `deleted_at`, `declared_algorithm`, and `declared_format_version` columns, plus `purge_state` defaulting to `not_purged` with the values `not_purged` and `purged`. `expires_at` is added by `0010-encrypted-attachments.sql` and is not repeated. Existing attachment columns and values are preserved. The migration also creates `AttachmentReservations` with restrictive foreign keys and indexes for reservation lookups and expiry. Its triggers are scoped to canonical rows (`e2ee_version IS NULL`), so main's encrypted-attachment rows and triggers remain authoritative.
 
 The database does not validate the `storage_key` format, recompute `integrity_digest` from private-storage bytes, or interpret descriptor identifiers (`declared_algorithm` and `declared_format_version`). The migration constrains a non-NULL digest to 64 lowercase hexadecimal characters and bounds non-NULL descriptor lengths to 1..64 characters; the storage provider and service validate keys and verify byte digests.
@@ -198,10 +196,47 @@ The database does not validate the `storage_key` format, recompute `integrity_di
 
 Migration 0009 is DB-6B draft schema in this isolated implementation workspace. Its presence does not enable the Attachment API or any feature gate. Published migrations 0001–0008 remain unchanged.
 
-## Version 15 AI usage migration
+## Authenticated community voice rooms (V2.4)
 
-Migration `0015-ai-usage.sql` adds the operational AI usage tables `AiUsageEvents`, `AiUsageLeases` and `AiConsentNonces` with their indexes. They store only counters, concurrency leases and single-use consent nonces; no prompt, response, provider credential or consent secret is persisted. The migration is forward-only and does not change any earlier object.
+Migration `0014-voice-rooms.sql` (renumbered cleanly from `0013-voice-rooms.sql`) adds
+`VoiceRooms`, independent of Conversations, Messages, device keys and encrypted
+attachments. Rooms are shared with all signed-in users; this catalog does not grant
+direct-conversation access. The owner is a session-derived `Users` foreign key with ON
+DELETE RESTRICT. Default Lounge, Study Room and Dev Corner (projected to the catalog
+UI/API as Gaming Room) rows have no account owner and cannot be renamed or removed.
+`voice_rooms_active_name` enforces unique normalized active names;
+`voice_rooms_owner` supports owner quotas. `voice_rooms_identity` preserves ownership,
+identity, creation time, defaults and terminal deletion. `voice_rooms_retained`
+retains tombstones for room admission and media cleanup. No existing row or trigger
+is changed. Room metadata and participant display names are not media E2EE.
 
-## Version 16 password reset migration
+## Conversation customization (V2.5)
 
-Migration `0016-password-reset.sql` adds the `PasswordResetTokens` table and its active/expiry indexes. It stores only a SHA-256 digest of the 256-bit reset token, the owning account, timestamps and consumption/invalidation state; no raw token or password is persisted. The migration is forward-only and does not alter earlier objects.
+Migration 0015 (`0015-conversation-customization.sql`, renumbered with unchanged SQL and
+checksum `6a132cff0ce19ee83be87c6f26b8dac3277c25fa95e654f04671cd53200d9748`) adds
+`UserProfileAvatars`, `ConversationThemes` and `ConversationNicknames`. Its six
+historical non-restrictive delete actions are pinned as a file-and-checksum-specific
+linter exception. Migration 0016 (`0016-customization-retention.sql`) rebuilds those
+tables with `ON DELETE RESTRICT`, copies all stored values and recreates the avatar
+social-revision triggers. No customization rows are cascaded or nulled by a parent
+deletion. Avatar bytes remain in private storage and are replaced or removed only through
+the explicit avatar service.
+
+`UserProfileAvatars` belongs to one user. Theme and nickname rows belong to a
+conversation; nickname targets and optional updater identities are user-owned
+references. These tables are included in DATA group snapshots so mutation and
+rollback checks cover V2.5 state as well as group and messaging data.
+
+
+## Reconciled local extensions (0017-0019)
+
+After the published upstream 0014-0016 voice-room/customization/retention objects, the reconciled lineage
+adds:
+
+- Migration 17: `GroupDeviceKeys`, `GroupKeyWraps`, `GroupMessageProofs`, and the group-domain epoch
+  columns/guards on the immutable key-epoch ledger.
+- Migration 18: `AiUsageEvents`, `AiUsageLeases`, `AiConsentNonces` with their indexes.
+- Migration 19: `PasswordResetTokens` with digest-only tokens and expiry/consumption indexes.
+
+All are additive to the upstream schema; no published upstream migration SQL, ledger row or checksum is
+modified.

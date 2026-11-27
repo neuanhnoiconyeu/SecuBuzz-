@@ -1,4 +1,4 @@
--- Phase G (password recovery): password reset token digests. Forward-only; 0001-0015 are frozen.
+-- Phase G (password recovery): password reset token digests. Forward-only; 0001-0018 are frozen.
 -- Only a SHA-256 digest of the 256-bit token is stored. No plaintext password or raw token is persisted.
 CREATE TABLE PasswordResetTokens (
     reset_id TEXT NOT NULL PRIMARY KEY,

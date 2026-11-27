@@ -52,13 +52,13 @@ Log: `client/tmp/phase-i-data-migrations.log`.
 ### Evidence that this is fixture drift, not a migration defect
 
 - `git status --short -- DATA/server/database/migrations`:
-  only untracked `0014-group-key-epochs.sql`, `0015-ai-usage.sql`, `0016-password-reset.sql`.
+  only untracked `0017-group-key-epochs.sql`, `0018-ai-usage.sql`, `0019-password-reset.sql`.
 - `git diff --stat -- DATA/server/database/migrations`: **empty** — migrations 0001–0013 unchanged.
 - Pre-existing modified test/fixture paths include `DATA/tests/auth-migrations.test.js`,
   `DATA/tests/e2ee-migrations.test.js`, `DATA/tests/groups-migrations.test.js` and
   `DATA/tests/fixtures/package-dependencies-d7cd40a.json`.
 - Custom disposable verification: a fresh 0001–0013 database migrates to v16 with exactly
-  `0014-group-key-epochs.sql`, `0015-ai-usage.sql`, `0016-password-reset.sql`; integrity `ok`;
+  `0017-group-key-epochs.sql`, `0018-ai-usage.sql`, `0019-password-reset.sql`; integrity `ok`;
   foreign keys 0; repeat run applies 0; 43 tables.
 - Legacy v8 history detection remains intact: opening a disposable copy of the old volume returns
   `MIGRATION_HISTORY_MISMATCH` and does not modify the source.

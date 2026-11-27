@@ -35,7 +35,7 @@ No commit/push/merge/deploy and no public gate change was performed.
 
 ## 4. Database migration changes
 
-- New forward-only `0016-password-reset.sql` (0001â€“0015 frozen). `PasswordResetTokens` stores only the
+- New forward-only `0019-password-reset.sql` (0001â€“0015 frozen). `PasswordResetTokens` stores only the
   SHA-256 digest of the 256-bit token, owner, issued/expiry timestamps and consumption/invalidation
   state, with an FK to `Users` and bounded active/expiry indexes.
 - A new request invalidates older active tokens; expired/old rows are pruned on issue. No raw token or
@@ -102,7 +102,7 @@ forgot/reset page flows via component tests.
 
 - Backend: `DATA/server/auth/validation.js`, `service.js`, `config.js`, `email.js` (new),
   `DATA/server/database/authRepository.js`, `DATA/server/routes/auth.js`, `DATA/server/app.js`,
-  `DATA/server/database/migrations/0016-password-reset.sql` (new).
+  `DATA/server/database/migrations/0019-password-reset.sql` (new).
 - Tests/support: `DATA/tests/auth-password-reset.test.js` (new), `authModel.test.ts`, migration/snapshot
   updates (`support/groups.js`, `groups-repository.test.js`, `e2ee-migrations`,
   `attachments-0013-reconciliation`, `groups-migrations`, `auth-migrations`), heavy-suite budgets.

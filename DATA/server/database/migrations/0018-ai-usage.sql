@@ -1,4 +1,4 @@
-﻿-- Phase A (MVP completion): durable AI usage accounting. Forward-only; migrations 0001-0014 are frozen.
+-- Phase A (MVP completion): durable AI usage accounting. Forward-only; migrations 0001-0017 are frozen.
 -- Stores only counters, concurrency leases and consent nonces. Never prompts, responses or provider data.
 CREATE TABLE AiUsageEvents (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,

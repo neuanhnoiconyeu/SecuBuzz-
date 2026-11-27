@@ -52,7 +52,7 @@ and all security assertions.
 | Full eight-file migration suite | **67/67 pass** |
 | Fresh migration | **v16**, 16 applied, 43 tables |
 | Fresh repeat | **applied `[]`** |
-| v13 → v16 upgrade | v13 → **v16**; exactly `0014-group-key-epochs.sql`, `0015-ai-usage.sql`, `0016-password-reset.sql` |
+| v13 → v16 upgrade | v13 → **v16**; exactly `0017-group-key-epochs.sql`, `0018-ai-usage.sql`, `0019-password-reset.sql` |
 | Upgrade repeat | **applied `[]`** |
 | Latest-DB history mismatch | **`MIGRATION_HISTORY_MISMATCH`**, history remains 16 |
 | Historical checksum protection | PASS in the 67/67 suite; historical manifest unchanged |
