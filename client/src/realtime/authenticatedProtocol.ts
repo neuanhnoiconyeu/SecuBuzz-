@@ -1,5 +1,6 @@
 import { decode, exact, identifier, parseEnvelope, timestamp } from '@/security/e2ee/protocol';
 import type { EnvelopeV2 } from '@/security/e2ee/model';
+import { parseGroupEnvelope, type GroupMessageEnvelope } from '@/groups/groupCrypto';
 import type { PersistenceAck } from '@/security/e2ee/session';
 import type { BuzzEvent } from '../../../shared/buzz';
 
@@ -53,7 +54,7 @@ export function errorAck(input: unknown): void {
     throw new SocketFailure(r.code as SocketFailureCode);
   }
 }
-export function persistenceAck(input: unknown, sent: EnvelopeV2): PersistenceAck {
+export function persistenceAck(input: unknown, sent: { id: string; conversationId: string }): PersistenceAck {
   errorAck(input); const r = exact(input, ['conversationId', 'messageId', 'status', 'timestamp']);
   if (r.conversationId !== sent.conversationId || r.messageId !== sent.id || r.status !== 'sent') throw new SocketFailure('unavailable');
   timestamp(r.timestamp); return r as unknown as PersistenceAck;
@@ -62,6 +63,12 @@ export function incomingEnvelope(input: unknown): EnvelopeV2 {
   const r = exact(input, ['id', 'conversationId', 'senderId', 'senderName', 'timestamp', 'type', 'encryption', 'deliveryStatus']);
   if (r.deliveryStatus !== 'sent') throw new Error('Invalid event');
   const { deliveryStatus: _status, ...envelope } = r; return parseEnvelope(envelope);
+}
+export function incomingGroupEnvelope(input: unknown): GroupMessageEnvelope {
+  const r = exact(input, ['id', 'conversationId', 'senderId', 'senderName', 'timestamp', 'type', 'encryption', 'deliveryStatus']);
+  if (r.deliveryStatus !== 'sent') throw new Error('Invalid event');
+  const { deliveryStatus: _status, ...envelope } = r;
+  return parseGroupEnvelope(envelope);
 }
 export function receipt(input: unknown, status: Receipt['status']): Receipt {
   const r = exact(input, ['conversationId', 'messageId', 'userId', 'status', 'timestamp']);

@@ -13,6 +13,8 @@ export interface HandshakeGrant {
   readonly loadedSequence: number;
   /** Per-connection authority from the `ConnectionBinder`; `null` in legacy (global store) mode. */
   readonly store: MessageStore | null;
+  /** Verified active group device bound to this connection, or `null` when no valid proof was presented. */
+  readonly groupDeviceKeyId: string | null;
   /** The account's stored presence preference when the authorizer reports one; applied before the first publish. */
   readonly presencePreference: PresencePreference | null;
 }
@@ -56,6 +58,8 @@ export interface Connection {
    * sends are envelope v2 only and are persisted and key-verified by the store's owner.
    */
   readonly store: MessageStore | null;
+  /** Verified active group device bound to this connection, or `null` when no valid proof was presented. */
+  readonly groupDeviceKeyId: string | null;
   expiresAt: number;
   expiryTimer: NodeJS.Timeout | null;
   closed: boolean;

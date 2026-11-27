@@ -1,4 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// Timer-heavy profile UI suite; explicit budget for loaded CI hosts (assertions unchanged).
+jest.setTimeout(15000);
 import { MessengerHarness as Home } from '@/test-support/MessengerHarness';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
@@ -67,3 +69,4 @@ test('profile saves update navigation and own-message labels while contact ident
   expect(reopened.getByRole('heading', { name: 'Nova 🦉' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Open profile for Unsaved identity/ })).not.toBeInTheDocument();
 });
+

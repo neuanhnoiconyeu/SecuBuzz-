@@ -35,7 +35,7 @@ function parseKeyEpoch(value: unknown): KeyEpochSummary | null {
  * realtime adapter deadline.
  */
 export function createDataAuthorizer(application: DataApplication, options: DataAuthorizerOptions = {}): RealtimeAuthorizer {
-  const { auth, conversations, social, keys } = application;
+  const { auth, conversations, social, keys, groupMessages, groupKeys } = application;
   const maxConversations = options.maxConversations ?? 1_000;
   const maxBlockedUsers = options.maxBlockedUsers ?? 5_000;
 
@@ -70,11 +70,22 @@ export function createDataAuthorizer(application: DataApplication, options: Data
     async listConversationIds(actor: RealtimeActor): Promise<readonly string[]> {
       const context = dataContext(actor);
       // Only conversations the actor may interact in: an unfriended or blocked pair gets no room.
-      return collectIds(
+      const direct = collectIds(
         (cursor) => conversations.list(context, cursor === undefined ? { limit: PAGE_LIMIT } : { limit: PAGE_LIMIT, cursor }),
         (item) => (item as { interactionAllowed?: unknown }).interactionAllowed === true,
         maxConversations,
       );
+      if (!groupMessages) return direct;
+      const groups = groupMessages.realtimeConversationIds(context);
+      if (!Array.isArray(groups)) return unexpected('group conversations');
+      const ids = [...direct];
+      const seen = new Set(ids);
+      for (const id of groups) {
+        if (typeof id !== 'string' || !IDENTIFIER.test(id)) return unexpected('group identifier');
+        if (!seen.has(id)) { seen.add(id); ids.push(id); }
+        if (ids.length > maxConversations) return ids;
+      }
+      return ids;
     },
 
     /**
@@ -107,23 +118,53 @@ export function createDataAuthorizer(application: DataApplication, options: Data
         Boolean(repository.friendship(viewer.userId, id)) && !repository.isBlocked(viewer.userId, id));
     },
 
-    async canReceive(actor: RealtimeActor, conversationId: string): Promise<boolean> {
+    async canReceive(actor: RealtimeActor, conversationId: string, groupDeviceKeyId: string | null = null): Promise<boolean> {
       const context = dataContext(actor);
       if (!activeSession(context)) return false;
       try {
-        return conversations.detail(context, conversationId).conversation.interactionAllowed === true;
+        if (conversations.detail(context, conversationId).conversation.interactionAllowed === true) return true;
       } catch (error) {
-        // A refusal is a definite "no". Anything else (database busy, bug) is thrown so it is logged
-        // as an authorization failure; delivery is withheld either way and history reconciles.
+        // A refusal is a definite "no" for the direct path; the group authority is checked next.
+        // Anything else (database busy, bug) is thrown so it is logged as an authorization failure.
+        if (!isDataDenial(error)) throw error;
+      }
+      if (!groupMessages) return false;
+      // Group delivery is bound to a verified, currently active group device on this connection.
+      // A connection without a device proof fails closed; DATA re-reads device state per delivery.
+      if (groupDeviceKeyId === null) return false;
+      try {
+        return groupMessages.realtimeAuthorize(context, conversationId, groupDeviceKeyId) === true;
+      } catch (error) {
+        if (isDataDenial(error)) return false;
+        throw error;
+      }
+    },
+
+    /** Whether the socket's bound group device is still active for this actor (revocation enforcement). */
+    async groupDeviceActive(actor: RealtimeActor, groupDeviceKeyId: string): Promise<boolean> {
+      const context = dataContext(actor);
+      if (!activeSession(context)) return false;
+      if (!groupMessages?.realtimeDeviceActive) return false;
+      try {
+        return groupMessages.realtimeDeviceActive(context, groupDeviceKeyId) === true;
+      } catch (error) {
         if (isDataDenial(error)) return false;
         throw error;
       }
     },
 
     async currentKeyEpoch(actor: RealtimeActor, conversationId: string): Promise<KeyEpochSummary | null | undefined> {
+      const context = dataContext(actor);
       try {
-        const state = keys.state(dataContext(actor), conversationId, {});
+        const state = keys.state(context, conversationId, {});
         return parseKeyEpoch(state.currentEpoch);
+      } catch (error) {
+        // A direct refusal may mean this is a group conversation; try the group directory.
+        if (!isDataDenial(error)) throw error;
+      }
+      if (!groupKeys) return undefined;
+      try {
+        return parseKeyEpoch(groupKeys.state(context, conversationId, {}).currentEpoch);
       } catch (error) {
         // DATA refuses this account (not a member, session ended): it must receive no key event.
         if (isDataDenial(error)) return undefined;

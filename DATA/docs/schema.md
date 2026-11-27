@@ -103,6 +103,7 @@ Encryption metadata is stored unchanged: algorithm, version, encoding, IV, ciphe
 | 11 | `0011-encrypted-message-revisions.sql` |
 | 12 | `0012-groups.sql` |
 | 13 | `0013-attachment-lifecycle.sql` |
+| 14 | `0014-group-key-epochs.sql` |
 
 ### Added tables
 
@@ -171,6 +172,16 @@ Schema presence is not authorization. The repository exposes a managed group onl
 
 ## Version 13 attachment lifecycle migration
 
+`0014-group-key-epochs.sql` adds the OD-19 group key ledger. It adds a `key_domain` column to the
+immutable `ConversationKeyEpochs` ledger plus nullable `membership_revision` and
+`creator_group_device_key_id`, creates `GroupDeviceKeys` (X25519/Ed25519 key pairs certified by an
+enrolled direct P-256 device), `GroupKeyWraps` (HPKE-wrapped group keys for the exact active
+recipient device set) and `GroupMessageProofs` (the authenticated version-3 group sender and epoch
+state for a stored ciphertext). Group messages keep the existing `Messages` row and `key_id`
+foreign key; the storage tag remains `envelope_version` 2 while the group wire format is version 3.
+The migration is additive, preserves every direct-message row, and adds domain guards so a direct
+epoch cannot be used in a group and a group epoch cannot be used in a direct conversation.
+
 `0013-attachment-lifecycle.sql` extends the existing shared `Attachments` table; it does not create a second attachment store. It adds nullable `integrity_digest`, `deleted_at`, `declared_algorithm`, and `declared_format_version` columns, plus `purge_state` defaulting to `not_purged` with the values `not_purged` and `purged`. `expires_at` is added by `0010-encrypted-attachments.sql` and is not repeated. Existing attachment columns and values are preserved. The migration also creates `AttachmentReservations` with restrictive foreign keys and indexes for reservation lookups and expiry. Its triggers are scoped to canonical rows (`e2ee_version IS NULL`), so main's encrypted-attachment rows and triggers remain authoritative.
 
 The database does not validate the `storage_key` format, recompute `integrity_digest` from private-storage bytes, or interpret descriptor identifiers (`declared_algorithm` and `declared_format_version`). The migration constrains a non-NULL digest to 64 lowercase hexadecimal characters and bounds non-NULL descriptor lengths to 1..64 characters; the storage provider and service validate keys and verify byte digests.
@@ -186,3 +197,11 @@ The database does not validate the `storage_key` format, recompute `integrity_di
 `attachments_immutable` protects attachment identity and metadata. `attachments_lifecycle` checks every update. A deleted row permits value-preserving updates or only an isolated `purge_state` transition from `not_purged` to `purged`; it rejects any other changed value, a purge-state reversal, and a purge transition combined with another column change. Comparisons are NULL-safe. Existing status transitions, association, sender, and `deleted_at` consistency checks remain enforced. This is the Project Owner-approved Task 8.4 amendment recorded in the DB-6B design decision. `attachments_metadata_insert` enforces the encrypted metadata length bound.
 
 Migration 0009 is DB-6B draft schema in this isolated implementation workspace. Its presence does not enable the Attachment API or any feature gate. Published migrations 0001–0008 remain unchanged.
+
+## Version 15 AI usage migration
+
+Migration `0015-ai-usage.sql` adds the operational AI usage tables `AiUsageEvents`, `AiUsageLeases` and `AiConsentNonces` with their indexes. They store only counters, concurrency leases and single-use consent nonces; no prompt, response, provider credential or consent secret is persisted. The migration is forward-only and does not change any earlier object.
+
+## Version 16 password reset migration
+
+Migration `0016-password-reset.sql` adds the `PasswordResetTokens` table and its active/expiry indexes. It stores only a SHA-256 digest of the 256-bit reset token, the owning account, timestamps and consumption/invalidation state; no raw token or password is persisted. The migration is forward-only and does not alter earlier objects.

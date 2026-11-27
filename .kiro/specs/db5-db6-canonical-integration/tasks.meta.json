@@ -1,0 +1,416 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Record the DATA and server baseline suite counts in the Validation_Runner": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795273786075
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795274804176
+      }
+    ],
+    "1.2 Record the client baseline suite counts in the Validation_Runner": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795273786860
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795278106171
+      }
+    ],
+    "1.3 Add the baseline manifest recorder and `baseline-d7cd40a.json`": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795278135347
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795278793794
+      }
+    ],
+    "1.6 Create the handoff document skeleton": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795278135790
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795278794689
+      }
+    ],
+    "1.4 Record the direct-message fixtures and add the baseline replay test": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795278830517
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795281478494
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795281499774
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795281518029
+      }
+    ],
+    "1.7 Record the DC-01 exception decision (OP-06)": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795278831391
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795281480045
+      }
+    ],
+    "1.32 Create the Standalone_Implementation test inventory": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795278832241
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795281481570
+      }
+    ],
+    "1.8 Record the history option set decision (OD-05) and the 0008 properties it fixes": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795281500666
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795283678771
+      }
+    ],
+    "1.5 Add `baseline-checksums.test.js` with the DC-01 guard": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795281519418
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795284461407
+      }
+    ],
+    "1.9 Implement the pure rules in `groups/policy.js`": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795284478231
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285209988
+      }
+    ],
+    "1.14 Add the feature configuration skeleton in `features/config.js`": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795284478504
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285210777
+      }
+    ],
+    "1.20 Make the two additive edits to `repositories.js` and add `audit-metadata.test.js`": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795284479318
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285211788
+      }
+    ],
+    "1.37 Record the DB-5A reconciliation decision log in the handoff": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795284479858
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285212619
+      }
+    ],
+    "1.10 Add the seeded generator `support/random.js`": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285218306
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285894832
+      }
+    ],
+    "1.38 Record the Known_Baseline_Failure list and the gate-runner procedure, and run G7, G8 and G9": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285218661
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285896639
+      }
+    ],
+    "1.11 Add the migration lint helper and its test": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285906546
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795286903721
+      }
+    ],
+    "1.12 Implement the cursor codec in `groups/cursor.js`": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795285907697
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795286906670
+      }
+    ],
+    "1.13 Implement the validators in `groups/validation.js`": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795286939542
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795289683401
+      }
+    ],
+    "1.15 Add migration `0008-groups.sql` (DDL) and amend the seven DC-01 literals": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795286941405
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795289683862
+      }
+    ],
+    "1.16 Add the 0008 backfill and its upgrade example test": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795289690169
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795290883747
+      }
+    ],
+    "1.21 Add `support/groups.js` and the helper tests": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795289690539
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795290884140
+      }
+    ],
+    "1.17 Add the structural migration cases (a), (c), (d), (g), (h), (i) and the one-way check": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795290895522
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795292240629
+      }
+    ],
+    "1.22 Create the Group_Repository core in `groupRepository.js`": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795290896497
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795292240977
+      }
+    ],
+    "1.35 Prepare synthetic migration fixtures or an isolated cold-backup copy": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795290897072
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795292241713
+      }
+    ],
+    "1.18 Write property test P-27 for upgrade from version 7": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795292258609
+      },
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795293495152
+      }
+    ],
+    "1.23 Add the direct-SQL constraint tests for 0008": [
+      {
+        "executionId": "a06cd8cb-e232-48f0-bb0f-f6bbd8efa4b9",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795292259049
+      },
+      {
+        "executionId": "78dd7c47-0e9c-4c65-bf5e-fe6ead1e31a0",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795295216029
+      },
+      {
+        "executionId": "78dd7c47-0e9c-4c65-bf5e-fe6ead1e31a0",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795295219431
+      }
+    ],
+    "1.39 Phase gate DB-5B": [
+      {
+        "executionId": "06711f36-c0ff-4619-a900-32979e30eea4",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795327974673
+      }
+    ],
+    "1. DB-5B: group schema, migration 0008, Group_Repository, policy and baseline guards": [
+      {
+        "executionId": "06711f36-c0ff-4619-a900-32979e30eea4",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795327974937
+      }
+    ],
+    "2.1 Complete `features/config.js` for the group switches and settings": [
+      {
+        "executionId": "649f3ad0-5016-4d2f-9980-3f9373adfad0",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795329768447
+      }
+    ],
+    "2.2 Implement `features/gate.js`": [
+      {
+        "executionId": "f4e7df39-7ca7-4c70-88f6-ac1413f08c4d",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795330100367
+      }
+    ],
+    "2.3 Build the Group_Service infrastructure in `groups/service.js`": [
+      {
+        "executionId": "591b839c-975e-4f4a-91aa-6584447e73e6",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795332096302
+      }
+    ],
+    "2.4 Add the router skeleton in `routes/groups.js` and mount it in `createApp`": [
+      {
+        "executionId": "5455821a-36b3-4228-b4ea-6efa752caf0f",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795334391192
+      }
+    ],
+    "2.5 Load the feature configuration at start-up": [
+      {
+        "executionId": "f55a39ba-fb71-44b6-97f4-1cf257778398",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795357973353
+      }
+    ],
+    "2.6 Check the start path of `server/src/data/main.ts`": [
+      {
+        "executionId": "72e762ca-d67b-42b4-9892-2941f047ff74",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795363781111
+      }
+    ],
+    "2.7 Implement group creation (G01)": [
+      {
+        "executionId": "72e762ca-d67b-42b4-9892-2941f047ff74",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795363781577
+      }
+    ],
+    "2.8 Implement group listing and retrieval (G02, G03)": [
+      {
+        "executionId": "72e762ca-d67b-42b4-9892-2941f047ff74",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795363782120
+      }
+    ],
+    "2.9 Implement group update (G04)": [
+      {
+        "executionId": "72e762ca-d67b-42b4-9892-2941f047ff74",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795363782460
+      }
+    ],
+    "2.10 Implement the member list (G05)": [
+      {
+        "executionId": "72e762ca-d67b-42b4-9892-2941f047ff74",
+        "chatSessionId": "sess_26a6d3a8-5a37-42da-9c9f-e89318ae6cd2",
+        "timestamp": 1795363782753
+      }
+    ]
+  }
+}

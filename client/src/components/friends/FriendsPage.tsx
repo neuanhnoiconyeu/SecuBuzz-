@@ -260,7 +260,7 @@ export function FriendsPage({ canMessage, controller, currentUser, onMessage, lo
         <p className="friends-demo-note"><strong>Local demo.</strong> People and requests are fictional and reset on refresh.
           {' '}Search checks demo usernames only. Blocking is local to this page and is not server-enforced.</p>
       )}
-      {mode === 'remote' && <p className="friends-discovery-hint">Profiles and friendships are saved to your account. Presence and messaging are not available yet.
+      {mode === 'remote' && <p className="friends-discovery-hint">Profiles and friendships are saved to your account. Presence is not live; message availability follows the conversation controls.
         {' '}<Button size="sm" variant="outline" disabled={isLoading || isPending} onClick={() => void controller.refresh()}>Refresh Friends</Button></p>}
 
       <div className="friends-tabs" role="tablist" aria-label="Friends sections">

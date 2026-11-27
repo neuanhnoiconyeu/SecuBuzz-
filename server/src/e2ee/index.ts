@@ -30,3 +30,33 @@ export { createRecipientKeyVerifier, RecipientKeyServiceUnavailableError } from 
 export {validateMessageEdit,editProofHash} from './messageEdits.ts';
 export {parseEditProof as parseMessageEditProof} from '../../../shared/messageRevisions.ts';
 export type { RecipientKeyDirectory, RecipientKeyVerifierHandle, RecipientKeyVerifierOptions } from './verifier.ts';
+
+// OD-19 group suite (X25519 / Ed25519 / HPKE / AES-256-GCM). Separate from the direct suite.
+export {
+  GROUP_ALGORITHMS, GROUP_BYTE_LENGTHS, GROUP_ENVELOPE_VERSION, GROUP_HPKE_SUITE, GROUP_LABELS, GROUP_LIMITS, GROUP_PROTOCOL,
+  compareGroupRecipients, groupDeviceKeyIdFor, groupDeviceSetDigest, groupDeviceStatement, groupEpochStatement,
+  groupStateDigest, groupWrapInfo, importEd25519PublicKey, importX25519PublicKey, isEd25519PublicKey, isGroupDeviceKeyId,
+  isGroupDigest, isGroupEpochKeyId, isGroupSignature, isMembershipRevision, isX25519PublicKey, parseGroupEpoch,
+  parseGroupKeyState, parseGroupWrappedKey, parseStoredGroupDevice, verifyGroupDeviceCertification, verifyGroupSignature,
+} from './groupProtocol.ts';
+export type {
+  GroupDeviceKeyFields, GroupDeviceRegistration, GroupDeviceStatus, GroupEpochSummary, GroupKeyEpoch, GroupKeyState,
+  GroupPublicationRefusal, GroupRecipientDevice, GroupRegistrationRefusal, GroupVerificationRefusal, GroupWrappedKey,
+  StoredGroupDevice,
+} from './groupProtocol.ts';
+export { validateGroupDeviceRegistration, planGroupDeviceRegistration } from './groupRegistration.ts';
+export type {
+  GroupDecision, GroupRegistrationContext, GroupRegistrationLookup, GroupRegistrationPlan, GroupRegistrationPolicy,
+  ValidatedGroupDeviceRegistration,
+} from './groupRegistration.ts';
+export { planGroupEpochPublication } from './groupEpochs.ts';
+export type { GroupPublicationContext, GroupPublicationPlan } from './groupEpochs.ts';
+export {
+  groupEnvelopeFingerprint, groupMessageAad, groupMessageStatement, parseGroupMessageEnvelope,
+} from './groupEnvelope.ts';
+export type { EncryptionV3, GroupMessageAadFields, GroupMessageEnvelope } from './groupEnvelope.ts';
+export { evaluateGroupMessage, verifyGroupMessageSync } from './groupEvaluation.ts';
+export type { GroupKeyCheck, GroupKeyContext } from './groupEvaluation.ts';
+export { createGroupKeyVerifier } from './groupVerifier.ts';
+export type { GroupKeyDirectory, GroupKeyVerifierHandle, GroupKeyVerifierOptions } from './groupVerifier.ts';
+export { GROUP_REALTIME_PROOF_LABEL, groupRealtimeProofStatement } from '../../../shared/groupRealtimeProof.ts';

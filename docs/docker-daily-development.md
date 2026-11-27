@@ -12,7 +12,7 @@ explicit existing project name. These commands use only `compose.yaml`, without
 the legacy override:
 
 ```powershell
-Set-Location 'D:\Project\SecuBuzz-'
+Set-Location '<LOCAL_PATH>'
 docker compose -p secubuzz- -f compose.yaml config --quiet
 docker compose -p secubuzz- -f compose.yaml up -d --wait --wait-timeout 180
 docker compose -p secubuzz- -f compose.yaml ps
@@ -38,7 +38,7 @@ docker compose -p secubuzz- -f compose.yaml stop frontend backend
 ```
 
 Use the same startup command on the next day. Preserve named volumes
-`secubuzz-_sqlite-data` and `secubuzz-_private-storage`. Do not use volume removal,
+`<APPLICATION_VOLUME>` and `<APPLICATION_VOLUME>`. Do not use volume removal,
 Docker pruning, database resets, or legacy overrides as routine maintenance.
 
 Frontend `client/src`, `client/public`, and `shared` are already mounted read-only
@@ -84,10 +84,10 @@ changes, volume remapping, or service recreation were found; both projects still
 had their previously recorded container IDs and start times.
 
 This correction stopped only the identity-verified frontend and backend of
-`secubuzz-legacy-12c-acc795f3`. Their containers and these volumes remain:
+`<APPLICATION_VOLUME>`. Their containers and these volumes remain:
 
-- `secubuzz-legacy-12c-acc795f3-sqlite`
-- `secubuzz-legacy-12c-acc795f3-private`
+- `<APPLICATION_VOLUME>`
+- `<APPLICATION_VOLUME>`
 
 Its current database has **3 registered accounts, 1 conversation and 11 message
 records**, including activity later than the original 7-message stash snapshot.

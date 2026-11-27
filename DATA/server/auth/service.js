@@ -3,14 +3,15 @@ const { createPasswordHasher }=require('./passwords');
 const { createSqliteRateLimiter }=require('./rateLimiter');
 const { AuthError }=require('./errors');
 const { digest,freshToken,csrfFor,isToken,isDemo,matchesHash }=require('./security');
-const { validate }=require('./validation');
+const { validate,passwordInvalid,MIN_PASSWORD_LENGTH }=require('./validation');
+const { randomUUID }=require('node:crypto');
 // One budget across service instances in this process; durable auth authority stays in SQLite.
 let hashOperations=0;
 
 function publicUser(row) {
     return Object.freeze({id:row.user_id,username:row.username,displayName:row.display_name,avatar:row.avatar,isDemo:false});
 }
-function createAuthService({db,config,now=Date.now,passwordHasher=createPasswordHasher(),limiter=createSqliteRateLimiter(db)}) {
+function createAuthService({db,config,now=Date.now,passwordHasher=createPasswordHasher(),limiter=createSqliteRateLimiter(db),passwordResetMailer=null}) {
     const repository=createAuthRepository(db);
     function classify(row) {
         if (!row || isDemo(row.user_id) || row.account_status!=='active' || row.auth_version!==row.account_version || row.revoked_at_ms!==null ||
@@ -30,7 +31,7 @@ function createAuthService({db,config,now=Date.now,passwordHasher=createPassword
     const service={
         config,repository,ready:passwordHasher.ready,now,
         rateSource(operation,source) {
-            const limits={register:[5,3600000],login:[20,900000],csrf:[60,60000],logout:[60,60000]};
+            const limits={register:[5,3600000],login:[20,900000],csrf:[60,60000],logout:[60,60000],forgot:[10,900000],reset:[10,900000]};
             const [limit,windowMs]=limits[operation];
             rate([{key:`${operation}:source:${source}`,limit,windowMs}]);
         },
@@ -88,6 +89,43 @@ function createAuthService({db,config,now=Date.now,passwordHasher=createPassword
                     tokenHash:digest(token),csrfHash:digest(csrfFor(token,'session'))},proof,now(),config);
                 return {user:publicUser(row),token,expiresAt:row.expires_at_ms};
             });
+        },
+        // Password recovery. The public result never reveals whether an account exists; delivery is
+        // best-effort and asynchronous so response timing does not depend on the email provider.
+        async requestPasswordReset(body) {
+            const email=body && typeof body==='object' && !Array.isArray(body) && Object.keys(body).length===1 &&
+                typeof body.email==='string' ? body.email.trim().toLowerCase() : '';
+            // Bound request and email flooding with a hashed bucket; malformed input is not enumerated.
+            rate([{key:`forgot:email:${digest(email || '\u0000invalid')}`,limit:5,windowMs:900000}]);
+            const token=freshToken();
+            if (email && email.length<=254) {
+                const account=repository.findCredential(email);
+                if (account && account.status==='active' && !isDemo(account.user_id) && account.email_key===email) {
+                    const issued=now();
+                    repository.issueResetToken({resetId:randomUUID(),userId:account.user_id,tokenHash:digest(token),
+                        now:issued,expiresAt:issued+config.passwordResetTtlMs,retentionMs:config.passwordResetRetentionMs});
+                    const minutes=Math.max(1,Math.round(config.passwordResetTtlMs/60000));
+                    const resetUrl=`${config.passwordResetAppOrigin}/reset-password?token=${encodeURIComponent(token)}`;
+                    if (passwordResetMailer && typeof passwordResetMailer.send==='function') {
+                        // Fire-and-forget: a slow or failed provider must not change the response or timing.
+                        void Promise.resolve(passwordResetMailer.send({to:account.email_key,resetUrl,expiresMinutes:minutes})).catch(()=>{});
+                    }
+                }
+            }
+            return {status:'accepted'};
+        },
+        async resetPassword(body) {
+            if (!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).some(key=>!['token','password'].includes(key))) {
+                throw new AuthError('VALIDATION_ERROR',400);
+            }
+            const token=typeof body.token==='string' ? body.token : null;
+            const password=body.password;
+            if (!isToken(token)) throw new AuthError('INVALID_RESET_TOKEN',400);
+            if (passwordInvalid(password,MIN_PASSWORD_LENGTH)) throw new AuthError('VALIDATION_ERROR',400,['password']);
+            const passwordHash=await hashWork(()=>passwordHasher.hash(password));
+            const userId=repository.consumeResetToken({tokenHash:digest(token),passwordHash,now:now()});
+            if (!userId) throw new AuthError('INVALID_RESET_TOKEN',400);
+            return {status:'reset'};
         },
         logout:proof=>repository.logout(proof,now()),
         publicUser,

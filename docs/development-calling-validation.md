@@ -53,7 +53,7 @@ Prerequisites: Node 22.18+, installed `client`/`server` dependencies, a reachabl
 1. In terminal A:
 
    ```powershell
-   Set-Location D:\Project\SecuBuzz-\server
+   Set-Location <LOCAL_PATH>
    if (!(Test-Path dev\calling\.env)) { Copy-Item dev\calling\.env.example dev\calling\.env }
    ```
 
@@ -61,7 +61,7 @@ Prerequisites: Node 22.18+, installed `client`/`server` dependencies, a reachabl
 
    ```dotenv
    NODE_ENV=development
-   SECUBUZZ_DEV_CALLS_ENABLED=true
+   <APPLICATION_VOLUME>=true
    DEV_CALLS_PORT=5101
    DEV_CALLS_APP_ORIGIN=http://localhost:3000
    DEV_CALLS_ALICE_PASSWORD=<distinct private password, at least 12 characters>
@@ -77,14 +77,14 @@ Prerequisites: Node 22.18+, installed `client`/`server` dependencies, a reachabl
 2. In terminal B:
 
    ```powershell
-   Set-Location D:\Project\SecuBuzz-\client
+   Set-Location <LOCAL_PATH>
    if (!(Test-Path .env.development.local)) { Copy-Item dev\.env.calling.example .env.development.local }
    ```
 
    Check these values in `client/.env.development.local`:
 
    ```dotenv
-   SECUBUZZ_DEV_CALLS_PROXY=true
+   <APPLICATION_VOLUME>=true
    DEV_CALLS_BACKEND_URL=http://127.0.0.1:5101
    NEXT_PUBLIC_DEV_CALLS_ENABLED=true
    NEXT_PUBLIC_AUTH_MODE=api

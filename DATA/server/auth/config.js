@@ -2,6 +2,12 @@ const { isIP } = require('node:net');
 const normalizeIp = value => typeof value === 'string' ? value.replace(/^::ffff:/,'') : '';
 const loopback = value => ['127.0.0.1','::1'].includes(normalizeIp(value));
 
+function passwordResetOrigin(env, origins) {
+    const configured=typeof env.PASSWORD_RESET_APP_ORIGIN==='string' ? env.PASSWORD_RESET_APP_ORIGIN.trim() : '';
+    const origin=configured || origins[0];
+    if (!origins.includes(origin)) throw new Error('PASSWORD_RESET_APP_ORIGIN must equal a configured application origin.');
+    return origin;
+}
 function loadAuthConfig(env = process.env) {
     const environment=env.NODE_ENV || 'development';
     if (!['development','test','production'].includes(environment)) throw new Error('NODE_ENV must be development, test or production.');
@@ -30,7 +36,12 @@ function loadAuthConfig(env = process.env) {
         sessionCookie:allowHttpLocal ? 'secubuzz_session' : '__Host-secubuzz_session',
         preCookie:allowHttpLocal ? 'secubuzz_preauth' : '__Host-secubuzz_preauth',
         sessionTtlMs:duration('AUTH_SESSION_TTL_SECONDS',28800,300,604800)*1000,
+        passwordResetTtlMs:duration('PASSWORD_RESET_TTL_SECONDS',900,300,3600)*1000,
+        passwordResetRetentionMs:7*24*60*60*1000,
+        passwordResetAppOrigin:passwordResetOrigin(env,origins),
         challengeTtlMs:600000,maxChallenges:10000,maxSessions:5
     });
 }
 module.exports={ loadAuthConfig,normalizeIp,loopback };
+
+

@@ -1,6 +1,6 @@
 # Phase 8.7C — Client/server compatibility and integration hardening
 
-Workspace: `D:\Projects\SecuBuzz-`. Branch: `chuong-fullstack`. Inspection baseline: clean `5f539608bac8c8fcfa5edce7fd078baf16c83409` (merged PR #6). No branch merge, reset, publication, dependency installation or readiness change was performed for this phase. The pre-existing backup stash was left alone.
+Workspace: `<LOCAL_PATH>`. Branch: `chuong-fullstack`. Inspection baseline: clean `5f539608bac8c8fcfa5edce7fd078baf16c83409` (merged PR #6). No branch merge, reset, publication, dependency installation or readiness change was performed for this phase. The pre-existing backup stash was left alone.
 
 ## A. Findings and source of truth
 

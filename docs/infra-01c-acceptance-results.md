@@ -26,7 +26,7 @@ projects are stopped; every source, restored and pre-existing volume is retained
 
 ## B. Docker lifecycle results
 
-Project: `secubuzz-infra01c-mwpetkm9`. Each stage compared record counts/hashes,
+Project: `<APPLICATION_VOLUME>`. Each stage compared record counts/hashes,
 checked the canonical ledger/integrity, and recovered the same browser profiles.
 
 | Stage | Result | Elapsed |
@@ -83,7 +83,7 @@ stage above, with matching record hashes and no duplicate wire IDs. Migrations
 0001-0007 matched their canonical names/checksums; no 0008/0009 files were added.
 
 The database and WAL/SHM sidecars remained together under
-`/var/lib/secubuzz/sqlite`. Directory mode 0700, UID-1000 access, SQLite integrity
+`/var/lib/application-data`. Directory mode 0700, UID-1000 access, SQLite integrity
 and zero foreign-key violations were verified. Browser private-key persistence
 was checked independently from database persistence.
 
@@ -114,7 +114,7 @@ is not claimed.
 All writers were stopped before archiving the complete SQLite and reserved
 private-storage directories. Archives were restored with ownership/modes into
 fresh volumes belonging to
-`secubuzz-infra01c-mwpetkm9-restore-8a34e0`.
+`<APPLICATION_VOLUME>`.
 
 Restored startup, integrity, foreign keys, migration ledger, record hashes,
 permissions and browser history decryption all passed. The source and restored
@@ -206,8 +206,8 @@ Compose topology, application source, manifests, lockfiles, migration SQL,
 cryptography and feature gates were not changed.
 
 The verified recovered image is
-`secubuzz-infra01c-mwpetkm9-validation-recovered:latest`,
-digest `sha256:42832084884e0e4bee4301cf62e79f1baeeee0cb614748bafc433820bd71fe1a`.
+`<APPLICATION_VOLUME>:latest`,
+digest `sha256:[snapshot digest withheld]`.
 The damaged old image was retained and must not be treated as a valid runner.
 
 ## K. Preservation and final state
@@ -251,9 +251,9 @@ independent reproduction, obtain a free port 3001 without stopping unrelated
 services, then choose a new project and evidence directory:
 
 ```powershell
-$project = 'secubuzz-infra01c-' + [guid]::NewGuid().ToString('N').Substring(0,8)
-$env:SECUBUZZ_DOCKER_VALIDATION = 'true'
-$env:SECUBUZZ_DOCKER_EVIDENCE_DIR = Join-Path (Get-Location) ('docker/artifacts/' + $project)
+$project = '<APPLICATION_VOLUME>' + [guid]::NewGuid().ToString('N').Substring(0,8)
+$env:<APPLICATION_VOLUME> = 'true'
+$env:<APPLICATION_VOLUME> = Join-Path (Get-Location) ('docker/artifacts/' + $project)
 docker compose -p $project up --build -d --wait --wait-timeout 180
 node docker/acceptance.cjs $project
 node docker/reload-check.cjs
@@ -268,7 +268,7 @@ Linux groups were executed with:
 
 ```powershell
 $evidence = (Resolve-Path docker/artifacts/infra01c).Path
-docker run --rm --init --network none --shm-size=1g --mount "type=bind,source=$evidence,target=/evidence" -e SECUBUZZ_DOCKER_VALIDATION=true secubuzz-infra01c-mwpetkm9-validation-recovered:latest node docker/validate.cjs client
+docker run --rm --init --network none --shm-size=1g --mount "type=bind,source=$evidence,target=/evidence" -e <APPLICATION_VOLUME>=true <APPLICATION_VOLUME>:latest node docker/validate.cjs client
 ```
 
 Use final arguments `server`, `data` or `browser` for the other groups.
@@ -416,7 +416,7 @@ All eleven completed in the same isolated fixture with the existing conditions:
 
 Fixture elapsed time: 65.754 s. Receipt: `focused-browser.json` and `.log`;
 original script SHA-256
-`72b81caad014f587b716db4cb641b96054e25870b7fdce4f386483692c695602`.
+`[snapshot digest withheld]`.
 The recovered validation image digest from section J was reused, with
 `--network none --shm-size=1g`. Only the dedicated evidence directory was mounted;
 no host source, original database, original volumes or host port was exposed.
@@ -425,7 +425,7 @@ The synthetic SQLite fixture and redacted screenshots were retained under
 
 ### O.4 Backend replacement verification and safe lifecycle guidance
 
-Dedicated project: `secubuzz-infra01c1-mwq18focus`. A Compose override selected
+Dedicated project: `<APPLICATION_VOLUME>`. A Compose override selected
 the already validated application images and `ports: !reset []`. The project
 used two new named volumes. All five focused checks passed in 40.274 s:
 
@@ -584,7 +584,7 @@ Receipts:
   no existing Docker helper was changed.
 
 Both receipts verified the mounted test SHA-256:
-`7504ccac57f42b3e7ee25ac6f324bcd34815b8c9ad583608816d64fae0ba236e`.
+`[snapshot digest withheld]`.
 Script syntax and `git diff --check` passed. Unrelated successful full unit,
 server, DATA, E2EE, build, backup/restore and reload suites were not rerun.
 

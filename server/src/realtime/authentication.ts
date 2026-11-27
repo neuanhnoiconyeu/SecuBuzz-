@@ -1,7 +1,7 @@
 import { callAdapter } from './adapterCall.ts';
 import type { ServerClock } from './clock.ts';
 import type { ResolvedRealtimeConfig } from './config.ts';
-import type { BoundConnection, ConnectionSecurityContext, HandshakeContext, MessageStore, PresencePreference, RealtimeActor } from './contracts.ts';
+import type { BoundConnection, ConnectionSecurityContext, GroupDeviceClaim, HandshakeContext, MessageStore, PresencePreference, RealtimeActor } from './contracts.ts';
 import { extractSessionCookie } from './cookies.ts';
 import { safeLog } from './logger.ts';
 import { connectError, type ConnectErrorCode } from './protocol.ts';
@@ -34,15 +34,31 @@ function reject(code: ConnectErrorCode, reason: string): HandshakeOutcome {
 }
 
 /**
- * `handshake.auth` in real-account mode is exactly `{ csrfToken: string }`, or empty. Any other
- * field (for example a client-asserted `userId`) is refused rather than silently ignored.
+ * `handshake.auth` in real-account mode is exactly `{ csrfToken?: string, groupDevice?: { groupDeviceKeyId, signature } }`,
+ * or empty. Any other field (for example a client-asserted `userId`) is refused rather than silently
+ * ignored. The group-device claim is not trusted here: the binder verifies its signature and active state.
  */
-function parseHandshakeAuth(auth: unknown): string | null | 'malformed' {
-  if (auth === undefined || auth === null) return null;
-  if (!isPlainObject(auth) || !hasOnlyKeys(auth, ['csrfToken'])) return 'malformed';
+interface ParsedHandshakeAuth {
+  readonly csrfToken: string | null;
+  readonly groupDevice: GroupDeviceClaim | null;
+}
+
+function parseHandshakeAuth(auth: unknown): ParsedHandshakeAuth | 'malformed' {
+  if (auth === undefined || auth === null) return { csrfToken: null, groupDevice: null };
+  if (!isPlainObject(auth) || !hasOnlyKeys(auth, ['csrfToken', 'groupDevice'])) return 'malformed';
   const token = auth.csrfToken;
-  if (token === undefined) return null;
-  return typeof token === 'string' && token.length > 0 && token.length <= MAX_CSRF_TOKEN && /^[\x21-\x7e]+$/.test(token) ? token : 'malformed';
+  if (token !== undefined && !(typeof token === 'string' && token.length > 0 && token.length <= MAX_CSRF_TOKEN && /^[\x21-\x7e]+$/.test(token))) return 'malformed';
+  const csrfToken = token === undefined ? null : token as string;
+  const raw = auth.groupDevice;
+  let groupDevice: GroupDeviceClaim | null = null;
+  if (raw !== undefined && raw !== null) {
+    if (!isPlainObject(raw) || !hasOnlyKeys(raw, ['groupDeviceKeyId', 'signature'])) return 'malformed';
+    const { groupDeviceKeyId, signature } = raw;
+    if (typeof groupDeviceKeyId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(groupDeviceKeyId)) return 'malformed';
+    if (typeof signature !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(signature)) return 'malformed';
+    groupDevice = Object.freeze({ groupDeviceKeyId, signature });
+  }
+  return { csrfToken, groupDevice };
 }
 
 const PREFERENCES: ReadonlySet<unknown> = new Set(['available', 'away', 'busy', 'invisible']);
@@ -54,11 +70,13 @@ export function parsePresencePreference(value: unknown): PresencePreference | nu
 
 function parseBoundConnection(value: unknown): BoundConnection | 'rejected' | 'malformed' {
   if (value === null) return 'rejected';
-  if (!isPlainObject(value) || !hasOnlyKeys(value, ['store'])) return 'malformed';
+  if (!isPlainObject(value) || !hasOnlyKeys(value, ['store', 'groupDeviceKeyId'])) return 'malformed';
   const store = value.store as Record<string, unknown> | null;
   if (store === null || typeof store !== 'object' || typeof store.storeMessage !== 'function' ||
     typeof store.findMessage !== 'function' || typeof store.recordReceipt !== 'function') return 'malformed';
-  return { store: value.store as MessageStore };
+  const device = value.groupDeviceKeyId;
+  if (device !== undefined && device !== null && (typeof device !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(device))) return 'malformed';
+  return { store: value.store as MessageStore, groupDeviceKeyId: typeof device === 'string' ? device : null };
 }
 
 /**
@@ -156,17 +174,24 @@ export class HandshakeAuthenticator {
       // Real-account mode: the handshake must prove the session's CSRF token, and the connection
       // receives its own bound store. Nothing is read from `auth` unless a binder is configured.
       let store: MessageStore | null = null;
+      let groupDeviceKeyId: string | null = null;
       const binder = config.connectionBinder;
       if (binder) {
-        const csrf = parseHandshakeAuth(socket.handshake.auth);
-        if (csrf === 'malformed') return reject('UNAUTHORIZED', 'handshake_auth_shape');
+        const parsed = parseHandshakeAuth(socket.handshake.auth);
+        if (parsed === 'malformed') return reject('UNAUTHORIZED', 'handshake_auth_shape');
         const bind = binder.bind.bind(binder);
-        const bound = await callAdapter(() => bind(actor, Object.freeze({ sessionToken: context.sessionToken, csrfToken: csrf, remoteAddress: context.remoteAddress })), budget());
+        const bound = await callAdapter(() => bind(actor, Object.freeze({
+          sessionToken: context.sessionToken,
+          csrfToken: parsed.csrfToken,
+          groupDevice: parsed.groupDevice,
+          remoteAddress: context.remoteAddress,
+        })), budget());
         if (!bound.ok) return reject('REALTIME_UNAVAILABLE', `binder_${bound.reason}`);
         const connection = parseBoundConnection(bound.value);
-        if (connection === 'rejected') return reject('UNAUTHORIZED', csrf === null ? 'csrf_missing' : 'csrf_invalid');
+        if (connection === 'rejected') return reject('UNAUTHORIZED', parsed.csrfToken === null ? 'csrf_missing' : 'csrf_invalid');
         if (connection === 'malformed') return reject('REALTIME_UNAVAILABLE', 'binder_malformed');
         store = connection.store;
+        groupDeviceKeyId = connection.groupDeviceKeyId;
         // Re-check after the adapter: a logout may have happened while the proof was verified.
         if (this.#deps.isSessionRevoked(session.sessionId)) return reject('UNAUTHORIZED', 'session_revoked');
       }
@@ -221,6 +246,7 @@ export class HandshakeAuthenticator {
           blockedUserIds: Object.freeze(blockedUserIds),
           loadedSequence,
           store,
+          groupDeviceKeyId,
           presencePreference,
         }),
       };

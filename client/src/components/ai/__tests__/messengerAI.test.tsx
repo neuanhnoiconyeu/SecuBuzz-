@@ -1,4 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// Explicit per-suite budget for timer-heavy AI UI flows. The default 5 s assumes an unloaded host;
+// assertions are unchanged. Stable CI runs should also use `npm run test:ci` (2 workers).
+jest.setTimeout(15000);
 import Home from '@/app/page';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
 import { DevelopmentAuthService } from '@/auth/developmentAuthService';

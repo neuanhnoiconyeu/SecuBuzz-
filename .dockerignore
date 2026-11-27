@@ -11,6 +11,8 @@
 !docker/
 !docker/**
 !.dockerignore
+!Dockerfile
+!railway.toml
 
 # Include only the public guide required by validation documentation tests.
 !docs/

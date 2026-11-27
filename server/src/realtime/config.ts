@@ -316,7 +316,7 @@ export function resolveRealtimeConfig(options: RealtimeServerOptions): ResolvedR
   }
   if (options.authorizer !== undefined) {
     hasMethods('authorizer', options.authorizer, ['listConversationIds', 'listBlockedUserIds', 'filterPresenceSubjects'],
-      ['canReceive', 'currentKeyEpoch', 'presencePreference']);
+      ['canReceive', 'groupDeviceActive', 'currentKeyEpoch', 'presencePreference']);
   }
   if (options.messageStore !== undefined) hasMethods('messageStore', options.messageStore, ['findMessage', 'recordReceipt', 'storeMessage']);
   if (options.recipientKeyVerifier !== undefined) hasMethods('recipientKeyVerifier', options.recipientKeyVerifier, ['verifyEnvelope']);

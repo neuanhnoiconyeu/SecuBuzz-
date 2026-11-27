@@ -29,10 +29,10 @@ Both URLs must match. Next.js public environment variables are embedded at build
 
 ## API integration
 
-The mountable handler is exported as `secubuzz-realtime-server/livekit`. Supply the same `SessionResolver` and `RealtimeAuthorizer` as Socket.IO. The callbacks below must come from the application's owning services; no production implementations exist in this checkout.
+The mountable handler is exported as `<APPLICATION_VOLUME>/livekit`. Supply the same `SessionResolver` and `RealtimeAuthorizer` as Socket.IO. The callbacks below must come from the application's owning services; no production implementations exist in this checkout.
 
 ```ts
-import { createLiveKitHttpHandler, loadLiveKitConfig } from 'secubuzz-realtime-server/livekit';
+import { createLiveKitHttpHandler, loadLiveKitConfig } from '<APPLICATION_VOLUME>/livekit';
 
 const voice = createLiveKitHttpHandler({
   config: loadLiveKitConfig(process.env),
@@ -60,7 +60,7 @@ Authentication failures return 401, denied room/origin/CSRF access 403, invalid 
 
 ## Frontend service
 
-`createSessionLiveKitConnection(user, authMode, onAuthenticationRequired)` uses the existing `AuthUser`, API auth mode and `meta[name="secubuzz-csrf-token"]` bootstrap. It rejects demo users, unconfigured URLs and disabled flags before fetching or loading the SDK.
+`createSessionLiveKitConnection(user, authMode, onAuthenticationRequired)` uses the existing `AuthUser`, API auth mode and `meta[name="<APPLICATION_VOLUME>"]` bootstrap. It rejects demo users, unconfigured URLs and disabled flags before fetching or loading the SDK.
 
 `useLiveKitConnection()` consumes `useAuth()` and owns/disposes a service for each `sessionVersion`. It revalidates auth after a token endpoint 401. Nothing connects on mount. `VoiceRoomsWorkspace` reuses the existing sidebar/panel and `useLiveVoiceRoom()` calls `service.connect(roomId)` or `service.disconnect()` from user actions. SDK connection/reconnection/disconnection events drive the UI. SDK completion, cancellation, room changes, logout, session replacement and late async results are guarded by session generations.
 
@@ -78,9 +78,22 @@ Token fetches use same-origin cookies, CSRF headers, no cache and no redirects. 
 
 ## Blocker and remaining integration
 
-`SessionResolver`, `RealtimeAuthorizer`, session-bound CSRF verification and voice room policy implementations are not supplied by the production host. Both LiveKit flags therefore remain false. The real-account room view is wired to LiveKit but displays unavailable configuration/auth state until those dependencies are provided. No demo-token endpoint, authentication fallback, or fabricated remote participants are provided. Voice can use its separate authenticated workspace without requiring a database-backed chat UI or changing message encryption.
+The combined DATA/realtime host supplies the session resolver, CSRF proof and realtime authorizer for the
+authenticated direct-call token endpoint (`/api/calls/token`); the group Voice Rooms `authorizeRoom`
+policy is still absent, so `/api/voice/token` fails closed. Both LiveKit flags remain false in this
+release because no LiveKit server or credentials are deployed and activation is not approved. The
+real-account room view is wired to LiveKit but displays unavailable configuration/auth state until the
+owner deploys a server. No demo-token endpoint, authentication fallback, or fabricated remote
+participants are provided. Voice can use its separate authenticated workspace without requiring a
+database-backed chat UI or changing message encryption.
 
-Before enabling a real workspace, the owning services must also propagate logout, expiry, blocks and membership revocation to LiveKit participant removal/permissions. Socket.IO disconnects alone do not disconnect media. Short token lifetimes do not end established calls; self-hosted LiveKit removal also does not immediately invalidate an already-issued token. Account for the selected deployment's revocation behavior, route the token API on the same origin, and verify the selected media host against the existing CSP and network/TURN setup.
+Revocation propagation for authenticated direct calls is implemented in the runtime: room changes call
+`DirectCallRouter.recheckUser` and connection close calls `connectionClosed`, which end the call and
+delete the LiveKit room (logout, session expiry/revocation, block, conversation-access removal and
+disconnect all end media). This is covered by the direct-call media tests. Short token lifetimes alone
+still do not end an established call; room deletion is the effective control. Group Voice Rooms remain
+separate and require an owner `authorizeRoom` policy. Route the token API on the same origin and verify
+the selected media host against the existing CSP and network/TURN setup.
 
 ## Two-user verification after integration
 

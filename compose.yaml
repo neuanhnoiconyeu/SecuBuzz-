@@ -117,5 +117,11 @@ networks:
     driver: bridge
 
 volumes:
+  # The pre-existing `secubuzz-_sqlite-data` volume carries an incompatible
+  # pre-reconciliation ledger (0008-groups.sql) and must not be mounted under
+  # the current 16-migration code. It is preserved untouched for owner review.
+  # These explicit v16 names create a fresh, consistent pair on first start.
   sqlite-data:
+    name: secubuzz-afterlife-sqlite-v16
   private-storage:
+    name: secubuzz-afterlife-private-storage-v16

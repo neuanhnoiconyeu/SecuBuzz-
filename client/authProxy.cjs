@@ -31,15 +31,28 @@ function socialProxyRewrites(env = process.env) {
 function messagingProxyRewrites(env = process.env) {
   const auth = authProxyRewrites(env); if (!auth.length) return [];
   const origin = new URL(auth[0].destination).origin;
-  return ['/api/keys/devices/:deviceId/revoke', '/api/keys/devices',
+  return ['/api/keys/devices/:deviceId/revoke', '/api/keys/devices', '/api/keys/group-devices',
     '/api/conversations/:id/keys/epochs/:keyId', '/api/conversations/:id/keys/epochs', '/api/conversations/:id/keys',
     '/api/conversations/:id/messages', '/api/conversations/:id/pins', '/api/conversations/:id/reactions', '/api/conversations/dm', '/api/conversations/:id', '/api/conversations',
     '/api/messages/:id/reaction', '/api/messages/:id/pin', '/api/messages/:id/read', '/api/messages/:id',
-    '/api/attachments/limits','/api/attachments/batches/:cid/:mid','/api/attachments/:id/download','/api/attachments/:id','/api/attachments','/api/calls/token'].map(source => ({ source, destination: `${origin}${source}` }));
+    '/api/attachments/limits','/api/attachments/mine','/api/attachments/batches/:cid/:mid','/api/attachments/:id/download','/api/attachments/:id','/api/attachments','/api/calls/token'].map(source => ({ source, destination: `${origin}${source}` }));
+}
+function groupsProxyRewrites(env = process.env) {
+  const auth = authProxyRewrites(env); if (!auth.length) return [];
+  const origin = new URL(auth[0].destination).origin;
+  return [
+    '/api/groups/feature-status',
+    '/api/groups/invitations/:invitationId/accept', '/api/groups/invitations/:invitationId/decline', '/api/groups/invitations',
+    '/api/groups/:id/members/:userId', '/api/groups/:id/members', '/api/groups/:id/leave', '/api/groups/:id/transfer',
+    '/api/groups/:id/messages/:messageId/receipts', '/api/groups/:id/messages/:messageId', '/api/groups/:id/messages',
+    '/api/groups/:id/read-position',
+    '/api/groups/:id/keys/epochs/:keyId', '/api/groups/:id/keys/epochs', '/api/groups/:id/keys',
+    '/api/groups/:id/archive', '/api/groups/:id/invitations/:invitationId', '/api/groups/:id/invitations', '/api/groups/:id', '/api/groups',
+  ].map(source => ({ source, destination: `${origin}${source}` }));
 }
 function realtimeProxyRewrites(env = process.env) {
   const auth = authProxyRewrites(env); if (!auth.length) return [];
   // Engine.IO requires the trailing slash. An empty Next wildcard removes it.
   return [{ source: '/socket.io', destination: `${new URL(auth[0].destination).origin}/socket.io/` }];
 }
-module.exports = { authProxyRewrites, socialProxyRewrites, messagingProxyRewrites, realtimeProxyRewrites };
+module.exports = { authProxyRewrites, socialProxyRewrites, messagingProxyRewrites, groupsProxyRewrites, realtimeProxyRewrites };

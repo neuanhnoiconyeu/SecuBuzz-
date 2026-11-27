@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+﻿import type { Metadata } from 'next';
 import { BRAND_NAME } from '@/components/branding/brandConstants';
 import { ThemeProvider } from '@/theme';
 import { AuthProvider } from '@/auth/AuthProvider';
@@ -16,11 +16,14 @@ import '@/styles/typography.css';
 import '@/styles/ai.css';
 import '@/styles/voice-rooms.css';
 import '@/styles/direct-calls.css';
+import '@/styles/afterlife.css';
+import '@/styles/afterlife-auth.css';
+import '@/styles/afterlife-v3.css';
 
 export const metadata: Metadata = {
-  title: BRAND_NAME,
+  title: 'SecuBuzz — Afterlife V3',
   description:
-    'Yahoo! Security Messenger 2.0: a local messenger demo with multiple conversations, profiles, and browser-side encryption.',
+    'SecuBuzz Afterlife V3 — a secure retro-modern messenger: direct and group chats, encrypted files, productivity AI and voice/video calls.',
   keywords: [
     'messenger',
     'browser encryption',
@@ -49,13 +52,13 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     url: 'https://securebuzz.local',
-    title: BRAND_NAME,
+    title: 'SecuBuzz — Afterlife V3',
     description: 'A local messenger demo with Yahoo-inspired design, profiles, and browser-side encryption.',
     siteName: BRAND_NAME,
   },
   twitter: {
     card: 'summary_large_image',
-    title: BRAND_NAME,
+    title: 'SecuBuzz — Afterlife V3',
     description: 'A Yahoo-inspired messenger UI with a local browser encryption demo.',
   },
 };
@@ -86,3 +89,5 @@ export default function RootLayout({
     </html>
   );
 }
+
+

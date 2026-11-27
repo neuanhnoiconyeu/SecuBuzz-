@@ -48,6 +48,33 @@ function envelope(input,context,id) {
     return Object.freeze({id:input.id,conversationId:id,senderId:input.senderId,senderName:input.senderName,timestamp:input.timestamp,type:'text',
         encryption:Object.freeze({version:1,algorithm:e.algorithm,encoding:e.encoding,iv:e.iv,ciphertext:e.ciphertext})});
 }
+// Group envelope validation. Version 3 is the only authenticated group wire format. Version 1
+// is accepted only outside production so the existing synthetic group suites keep exercising
+// membership, pagination, receipts and idempotency without pretending it is protected; a
+// production group message must be version 3 (the group switch itself is off by default).
+function groupEnvelope(input, context, id, options = {}) {
+    object(input, ['id', 'conversationId', 'senderId', 'senderName', 'timestamp', 'type', 'encryption']);
+    if (input.encryption?.version === 3) {
+        if (!protocol) throw new AuthError('RECIPIENT_KEYS_UNAVAILABLE', 503);
+        const parsed = protocol.parseGroupMessageEnvelope(input);
+        if (!parsed) invalid('encryption');
+        if (parsed.conversationId !== id) invalid('conversationId');
+        if (parsed.senderId !== context.userId) throw new AuthError('FORBIDDEN', 403, ['senderId']);
+        return parsed;
+    }
+    if (input.encryption?.version === 2) throw new AuthError('RECIPIENT_KEYS_UNAVAILABLE', 503);
+    if (options.legacy !== true) invalid('encryption');
+    const parsed = envelope(input, context, id);
+    if (parsed.encryption.version !== 1) invalid('encryption');
+    return parsed;
+}
+function groupFingerprint(e) {
+    if (e.encryption.version === 3) {
+        if (!protocol) throw new AuthError('RECIPIENT_KEYS_UNAVAILABLE', 503);
+        return protocol.groupEnvelopeFingerprint(e);
+    }
+    return fingerprint(e);
+}
 // Byte-for-byte canonicalization from Kiro's envelopeFingerprint. Not an E2EE proof.
 function fingerprint(e) {
     if(e.encryption.version===2){if(!protocol)throw new AuthError('RECIPIENT_KEYS_UNAVAILABLE',503);return protocol.envelopeV2Fingerprint(e);}
@@ -73,4 +100,4 @@ function groupPage(input,actor,id) {
         for(const key of Object.keys(input))if(!['limit','cursor'].includes(key))invalid(key);
     return page(input,actor,id);
 }
-module.exports={MAX_BODY,MAX_CIPHERTEXT,envelope,fingerprint,page,groupPage,conversationId,identifier,wireId,query,emptyBody,invalid,iso};
+module.exports={MAX_BODY,MAX_CIPHERTEXT,envelope,fingerprint,groupEnvelope,groupFingerprint,page,groupPage,conversationId,identifier,wireId,query,emptyBody,invalid,iso};

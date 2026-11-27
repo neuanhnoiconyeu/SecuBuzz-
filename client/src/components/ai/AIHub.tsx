@@ -4,6 +4,8 @@ import { Button } from '@/components/ui';
 import { AI_LANGUAGES, AI_MAX_INPUT, AI_TONES, AI_TOOLS, aiTaskTitle, validAIInput,
   type AIEntry, type AIProvider, type AIRequest, type AISelection, type AITask } from '@/ai/aiModel';
 import { useAIWorkspace, type AIResult } from '@/ai/useAIWorkspace';
+import { SecuBot } from '@/components/afterlife/AfterlifeArt';
+import { SpotlightCard } from '@/components/afterlife/SpotlightCard';
 import { AIChatHistory } from './AIChatHistory';
 
 const toolIcons = { summarize: FileText, rewrite: WandSparkles, translate: Languages, action_items: ListTodo, explain: MessageCircle };
@@ -99,6 +101,7 @@ export function AIHub({ active, provider, conversationId, entry, onReviewDraft }
 
     {pane === 'home' ? <div className="ai-home">
       <section className="ai-hero" aria-labelledby="secu-intro">
+        <SecuBot className="ai-hub-mascot" state={busy ? 'thinking' : available ? 'idle' : 'unavailable'} size={64} />
         <div><span className="ai-eyebrow">YOUR WORDS. YOUR PACE.</span><h2 id="secu-intro" className="display-heading">Meet @Secu.</h2>
           <p>A space to shape your next thought.<br />Start a conversation, polish a message, or make room for the main points.</p>
           <Button onClick={() => choose('chat')} leadingIcon={<Sparkles size={18} aria-hidden="true" />} trailingIcon={<ArrowRight size={17} aria-hidden="true" />}>Open @Secu</Button>
@@ -107,9 +110,9 @@ export function AIHub({ active, provider, conversationId, entry, onReviewDraft }
         <div className="ai-hero-art" aria-hidden="true"><span className="ai-orbit ai-orbit--one" /><span className="ai-orbit ai-orbit--two" /><span className="ai-hero-bot"><Bot size={64} strokeWidth={1.4} /></span><span className="ai-hero-spark"><Sparkles size={22} /></span><span className="ai-hero-note">a little clarity ✦</span></div>
       </section>
       <section aria-labelledby="ai-tools-title" className="ai-tools-section"><div className="ai-section-title"><h2 id="ai-tools-title" className="display-heading display-heading--section">Make it a little easier</h2><span>Five ways to get started</span></div>
-        <div className="ai-tool-grid">{AI_TOOLS.map(tool => { const Icon = toolIcons[tool.task]; return <button className="ai-tool-card" key={tool.task} onClick={() => choose(tool.task)} type="button">
+        <div className="ai-tool-grid">{AI_TOOLS.map(tool => { const Icon = toolIcons[tool.task]; return <SpotlightCard key={tool.task} className="ai-tool-spotlight"><button className="ai-tool-card" onClick={() => choose(tool.task)} type="button">
           <span className="ai-tool-icon"><Icon size={22} aria-hidden="true" /></span><h3>{tool.title}</h3><p>{tool.description}</p><ArrowRight className="ai-card-arrow" size={16} aria-hidden="true" />
-        </button>; })}</div>
+        </button></SpotlightCard>; })}</div>
       </section>
       <section className="ai-recents" aria-labelledby="ai-recents-title"><div className="ai-section-title"><h2 id="ai-recents-title" className="display-heading display-heading--section">Recent AI tasks</h2><span>Just this session · current conversation</span></div>
         {!workspace.recent.length ? <div className="ai-recents-empty"><RotateCcw size={20} aria-hidden="true" /><div><strong>A fresh start.</strong><p>Your tasks will appear here after you try @Secu or a tool.</p></div></div> :
@@ -148,3 +151,4 @@ export function AIHub({ active, provider, conversationId, entry, onReviewDraft }
     </div>}
   </section>;
 }
+

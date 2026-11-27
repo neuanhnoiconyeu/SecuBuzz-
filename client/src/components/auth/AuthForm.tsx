@@ -177,8 +177,9 @@ export function AuthForm({ variant }: AuthFormProps) {
           <PasswordField id="auth-password" ref={(node) => { fieldRefs.current.password = node; }} label="Password"
             value={fields.password} onChange={(event) => change('password', event.target.value)}
             autoComplete={signup ? 'new-password' : 'current-password'} required disabled={disabled} placeholder="Enter your password"
-            {...(signup ? { hint: 'At least 15 characters, up to 1024 UTF-8 bytes. Spaces are allowed; your password is kept exactly as entered.' } : {})}
+            {...(signup ? { hint: 'At least 8 characters, up to 1024 UTF-8 bytes. Spaces are allowed; your password is kept exactly as entered.' } : {})}
             {...(errors.password ? { error: errors.password } : {})} />
+          {!signup && <p className="auth-forgot"><Link href="/forgot-password">Forgot password?</Link></p>}
           {signup && <PasswordField id="auth-confirm-password" ref={(node) => { fieldRefs.current.confirmPassword = node; }} label="Confirm password"
             value={fields.confirmPassword} onChange={(event) => change('confirmPassword', event.target.value)}
             autoComplete="new-password" required disabled={disabled} placeholder="Enter your password again"
@@ -203,3 +204,5 @@ export function AuthForm({ variant }: AuthFormProps) {
     </AuthShell>
   );
 }
+
+

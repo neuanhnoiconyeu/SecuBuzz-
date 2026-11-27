@@ -245,7 +245,8 @@ test('upgrade from version 7: every group of any origin gets one from_joined ext
 
     const result = migrate(db);
     assert.deepEqual(result.applied, laterNames());
-    assert.equal(result.applied.at(-1), '0013-attachment-lifecycle.sql');
+    assert.ok(result.applied.includes('0014-group-key-epochs.sql'));
+    assert.equal(result.applied.at(-1), '0016-password-reset.sql');
 
     // DB5-R14.13: one extension row per group conversation of any origin, never for a direct conversation.
     const extensions = db.prepare('SELECT * FROM GroupExtensions ORDER BY conversation_id').all();
@@ -1583,8 +1584,8 @@ test('Groups 0012 preserves populated messaging version 11, including immutable 
     insert(db,'MessagePins',{conversation_id:cid,message_id:id,pinned_by:sender,pinned_at:SETUP});
     insert(db,'MessagePinOperations',{actor_user_id:sender,operation_id:op,conversation_id:cid,message_id:id,pinned:1,expected_version:0,result_version:1,created_at:SETUP});
     insert(db,'MessageReactionVersions',{conversation_id:cid,message_id:id,version:1});
-    insert(db,'MessageReactionActors',{conversation_id:cid,message_id:id,user_id:sender,emoji:'👍',revision:1,updated_at:SETUP});
-    insert(db,'MessageReactionOperations',{actor_user_id:sender,operation_id:op,conversation_id:cid,message_id:id,emoji:'👍',expected_revision:0,result_revision:1,result_version:1,created_at:SETUP});
+    insert(db,'MessageReactionActors',{conversation_id:cid,message_id:id,user_id:sender,emoji:'ðŸ‘',revision:1,updated_at:SETUP});
+    insert(db,'MessageReactionOperations',{actor_user_id:sender,operation_id:op,conversation_id:cid,message_id:id,emoji:'ðŸ‘',expected_revision:0,result_revision:1,result_version:1,created_at:SETUP});
     const proof={v:1,storageId:id,messageId:text.client_id,conversationId:cid,senderId:sender,revision:1,operationId:op,previousHash:text.fingerprint,
         keyId,signerDeviceKeyId:DEVICE_KEY,editedAt:SETUP,envelopeHash:'b'.repeat(64),signature:'s'.repeat(86)};
     const revision={id:op,conversationId:cid,senderId:sender,senderName:sender,timestamp:SETUP,type:'text',
@@ -1613,3 +1614,5 @@ test('Groups 0012 preserves populated messaging version 11, including immutable 
     assert.deepEqual(migrate(db,{directory}).applied,[]);
     assert.deepEqual(db.pragma('foreign_key_check'),[]);assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
 });
+
+

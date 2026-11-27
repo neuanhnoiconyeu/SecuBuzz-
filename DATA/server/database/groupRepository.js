@@ -539,6 +539,37 @@ function createGroupRepository(db) {
                 SELECT user_id FROM ConversationMembers WHERE conversation_id=? AND left_at IS NULL ORDER BY user_id
             `).all(id).map(row => row.user_id) : [];
         }),
+        // OD-19: the group key directory needs the authoritative membership revision, and the
+        // attachment File Center needs group rows filtered by the same history policy.
+        groupRevision:readFunction(id => {
+            identifier(id);
+            if (!getVisibleGroup(id)) return null;
+            return db.prepare('SELECT membership_revision FROM GroupExtensions WHERE conversation_id=?').get(id).membership_revision;
+        }),
+        // Realtime room grants: active, authenticated, unarchived groups of the actor.
+        realtimeGroupIds:readFunction(actor => {
+            identifier(actor);
+            return db.prepare(`SELECT c.conversation_id FROM Conversations c
+                JOIN ConversationMembers m ON m.conversation_id=c.conversation_id AND m.user_id=? AND m.left_at IS NULL
+                JOIN GroupExtensions g ON g.conversation_id=c.conversation_id
+                WHERE c.kind='group' AND c.origin='authenticated' AND c.archived_at IS NULL
+                ORDER BY c.conversation_id`).all(actor).map(row=>row.conversation_id);
+        }),
+        // OD-19 File Center scope. Group history-policy and membership SQL stays in the one
+        // repository that owns group SQL; the attachment query itself stays in the approved
+        // attachment service. Both placeholders bind the authenticated actor.
+        groupFileScope:readFunction(actor=>{
+            identifier(actor);
+            return Object.freeze({
+                joinSql:`LEFT JOIN GroupExtensions g ON g.conversation_id=c.conversation_id
+                    LEFT JOIN ConversationMembers mine ON mine.conversation_id=c.conversation_id AND mine.user_id=? AND mine.left_at IS NULL`,
+                whereSql:`(c.kind='group' AND c.origin='authenticated' AND c.archived_at IS NULL AND mine.user_id IS NOT NULL
+                    AND (g.history_policy='all' OR EXISTS(SELECT 1 FROM GroupMembershipIntervals period
+                        WHERE period.conversation_id=c.conversation_id AND period.user_id=?
+                        AND m.message_seq>=period.first_seq AND (period.last_seq IS NULL OR m.message_seq<=period.last_seq))))`,
+                actor
+            });
+        }),
         historyPage:readFunction((id, user, options = {}) => {
             identifier(id); identifier(user);
             writeFields(options, ['policy','limit','highWater','before']);

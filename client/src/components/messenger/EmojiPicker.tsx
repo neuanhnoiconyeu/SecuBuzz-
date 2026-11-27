@@ -48,7 +48,7 @@ export function EmojiPicker({ onSelect, onClose, selected, reaction = false }: {
     </div>
     <div className="emoji-picker-categories" role="tablist" aria-label="Emoji categories">
       {categories.map((item, index) => <button key={item.id} type="button" id={`${id}-${item.id}`} role="tab" aria-selected={category === item.id}
-        aria-label={item.label} title={item.label} aria-controls={`${id}-results`} tabIndex={category === item.id ? 0 : -1}
+        aria-label={item.label} aria-controls={`${id}-results`} tabIndex={category === item.id ? 0 : -1}
         onClick={() => { setCategory(item.id); setQuery(''); }} onKeyDown={event => {
           let next: number | undefined;
           if (event.key === 'ArrowRight') next = (index + 1) % categories.length;
@@ -61,7 +61,7 @@ export function EmojiPicker({ onSelect, onClose, selected, reaction = false }: {
     <p className="emoji-picker-caption" role="status" aria-live="polite">{query.trim() ? `${results.length} emojis found` : current.label}</p>
     <div id={`${id}-results`} ref={grid} className="emoji-picker-grid" role="tabpanel" aria-label={query.trim() ? 'Emoji search results' : current.label}>
       {results.map((entry, index) => <button key={entry.emoji} data-emoji={entry.emoji} type="button" className="emoji-picker-choice"
-        aria-label={`${reaction ? 'React with' : 'Insert'} ${entry.name} ${entry.emoji}`} title={entry.name}
+        aria-label={`${reaction ? 'React with' : 'Insert'} ${entry.name} ${entry.emoji}`}
         aria-pressed={reaction ? Boolean(selected?.has(entry.emoji)) : undefined} tabIndex={index === Math.min(focused, results.length - 1) ? 0 : -1}
         onFocus={() => setFocused(index)} onClick={() => { rememberEmoji(entry.emoji); onSelect(entry.emoji); }}>{entry.emoji}</button>)}
       {!results.length && <p className="emoji-picker-empty">{query.trim() ? 'No matching emoji. Try another name.' : 'Choose an emoji to add it here.'}</p>}

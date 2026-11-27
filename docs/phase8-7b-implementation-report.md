@@ -1,6 +1,6 @@
 # Phase 8.7B implementation report: Socket.IO realtime server infrastructure
 
-Workspace `D:\Projects\SecuBuzz-`, branch `chuong-fullstack`, baseline `0584aaa` (clean). Nothing was committed or pushed. Runtime: Node.js 24.20.0, npm 12.2.1. Installed: `socket.io` 4.8.4 (engine.io 6.6.11), dev `socket.io-client` 4.8.4, `typescript` 5.9.3 (same as the client), `tsx` 4.23.15, `@types/node` 24.19.2. Lockfiles stay untracked per the root `.gitignore`.
+Workspace `<LOCAL_PATH>`, branch `chuong-fullstack`, baseline `0584aaa` (clean). Nothing was committed or pushed. Runtime: Node.js 24.20.0, npm 12.2.1. Installed: `socket.io` 4.8.4 (engine.io 6.6.11), dev `socket.io-client` 4.8.4, `typescript` 5.9.3 (same as the client), `tsx` 4.23.15, `@types/node` 24.19.2. Lockfiles stay untracked per the root `.gitignore`.
 
 ## A. Implementation summary
 

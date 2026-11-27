@@ -4,6 +4,7 @@ import { BellRing, Check, Mic, Paperclip, Send, Smile, Sparkles, Square, X } fro
 import { EmojiPicker } from './EmojiPicker';
 import { useAnchoredMessagePopover } from '@/hooks/useAnchoredMessagePopover';
 import { Button } from '@/components/ui';
+import { AfterlifeTooltip } from '@/components/afterlife/AfterlifeTooltip';
 import type { MessageAttachment, VoiceMessageMetadata,RecordedVoiceDraft } from '@/messaging/messageModel';
 import {VOICE_LIMITS} from '../../../../shared/encryptedVoice';
 import { DEMO_MESSAGING_CAPABILITIES, type MessagingCapabilities } from '@/messaging/messagingCapabilities';
@@ -367,18 +368,20 @@ export function MessageComposer({
 
         </>}
 
-        {canRecord && <Button
-          type="button"
-          variant="ghost"
-          className="composer-icon-button composer-voice"
-          data-recording={isRecording}
-          disabled={disabled || isSending || isSubmitting || isUploading || requestingMicrophone}
-          onClick={isRecording ? voice.stop : startRecording}
-          aria-label={isRecording ? 'Stop voice recording' : 'Record voice message'}
-          title={isRecording ? 'Stop recording' : 'Record voice message'}
-          leadingIcon={isRecording ? <Square size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
-        />}
+        {canRecord && <AfterlifeTooltip label={isRecording ? 'Stop voice recording' : 'Record voice message'} placement="top">
+          <Button
+            type="button"
+            variant="ghost"
+            className="composer-icon-button composer-voice"
+            data-recording={isRecording}
+            disabled={disabled || isSending || isSubmitting || isUploading || requestingMicrophone}
+            onClick={isRecording ? voice.stop : startRecording}
+            aria-label={isRecording ? 'Stop voice recording' : 'Record voice message'}
+            leadingIcon={isRecording ? <Square size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
+          />
+        </AfterlifeTooltip>}
         {capabilities.emoji && <div className="composer-emoji-wrap">
+          <AfterlifeTooltip label="Insert emoji" placement="top">
           <Button
             ref={emojiTrigger}
             type="button"
@@ -394,9 +397,9 @@ export function MessageComposer({
             aria-haspopup="dialog"
             aria-expanded={emojiOpen}
             aria-controls={emojiOpen ? emojiId : undefined}
-            title="Insert emoji"
             leadingIcon={<Smile size={18} aria-hidden="true" />}
           />
+          </AfterlifeTooltip>
 
           {emojiOpen && (
             <div ref={emojiPanel} id={emojiId} className="composer-emoji-popover emoji-picker-panel" role="dialog" aria-label="Emoji picker">

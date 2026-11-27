@@ -82,6 +82,11 @@ test('uploads and message retries are idempotent; authorization, CSRF, corrupt c
   const first=await alice.browser.mutate('POST',`/api/conversations/${conversationId}/messages`,wire);assert.equal(first.status,201);
   assert.equal((await alice.browser.mutate('POST',`/api/conversations/${conversationId}/messages`,wire)).status,200);
   assert.equal((await stack.history(bob,conversationId)).items.length,1);
+  const listed=await alice.browser.request('/api/attachments/mine?limit=50');assert.equal(listed.status,200);
+  assert.equal(listed.body.items.length,1);const listedItem=listed.body.items[0];
+  assert.equal(listedItem.id,item.id);assert.equal(listedItem.conversationId,conversationId);assert.ok(listedItem.sizeBytes>0);
+  assert.ok(!('storage_key' in listedItem)&&!('storageKey' in listedItem)&&!('name' in listedItem)&&!('ciphertext_sha256' in listedItem));
+  const outsiderFiles=await outsider.browser.request('/api/attachments/mine?limit=50');assert.equal(outsiderFiles.status,200);assert.equal(outsiderFiles.body.items.length,0);
   const db=stack.data.application.db,row=db.prepare('SELECT * FROM Attachments WHERE attachment_id=?').get(item.id);
   assert.equal(db.prepare('SELECT count(*) n FROM Attachments WHERE attachment_id=?').get(item.id).n,1);
   const stored=join(directory,row.storage_key),original=await readFile(stored);await writeFile(stored,changed);
@@ -97,6 +102,7 @@ test('uploads and message retries are idempotent; authorization, CSRF, corrupt c
   assert.equal(db.prepare('SELECT status FROM EncryptedAttachmentBatches WHERE conversation_id=? AND client_message_id=?').get(conversationId,batch.messageId).status,'revoked');
   assert.deepEqual(db.pragma('foreign_key_check'),[]);assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
   assert.equal((await stack.history(bob,conversationId)).items[0].state,'deleted');
+  assert.equal((await alice.browser.request('/api/attachments/mine?limit=50')).body.items.length,0);
 });
 test('revoking a genuine session after bytes stream prevents finalization and removes the uncommitted binary',async()=>{
   const owned=await mkdtemp(join(tmpdir(),'secubuzz-revoked-upload-'));

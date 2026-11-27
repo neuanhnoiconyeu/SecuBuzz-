@@ -54,6 +54,9 @@ const GROUP_ROUTES = Object.freeze([
     route('G23', 'PUT', '/:id/read-position', true),
     route('G24', 'POST', '/:id/messages/:messageId/receipts', true),
     route('G25', 'GET', '/:id/messages/:messageId/receipts', true),
+    route('G27', 'GET', '/:id/keys', true),
+    route('G28', 'POST', '/:id/keys/epochs', true),
+    route('G29', 'GET', '/:id/keys/epochs/:keyId', true),
     route('G01', 'POST', '/', true),
     route('G02', 'GET', '/', true),
     route('G06', 'POST', '/:id/members', true),
@@ -133,7 +136,7 @@ function requireFunction(value, label) {
     if (typeof value !== 'function') throw new TypeError(`createGroupRouter needs ${label}.`);
 }
 
-function createGroupRouter({ groups, groupMessages, features } = {}, middleware) {
+function createGroupRouter({ groups, groupMessages, groupKeys, features } = {}, middleware) {
     if (!groups || typeof groups !== 'object') throw new TypeError('createGroupRouter needs the Group_Service.');
     for (const name of ['rate', 'createGroup', 'listGroups', 'getGroup', 'updateGroup', 'listMembers',
         'createInvitation', 'listInvitations', 'cancelInvitation', 'listOwnInvitations', 'declineInvitation', 'acceptInvitation', 'addMember', 'removeMember', 'leaveGroup',
@@ -142,6 +145,14 @@ function createGroupRouter({ groups, groupMessages, features } = {}, middleware)
     for (const name of ['rate', 'submit', 'history', 'get', 'remove', 'readPosition', 'updateReadPosition', 'recordReceipt', 'receipts']) {
         requireFunction(groupMessages[name], `groupMessages.${name}`);
     }
+    // Group key routes are present in the table in every deployment. Without a key service they
+    // fail closed exactly like a disabled function; they never fall back to a permissive verifier.
+    const keyService = groupKeys ?? Object.freeze({
+        state: () => { throw new AuthError('FEATURE_UNAVAILABLE', 503); },
+        publish: () => { throw new AuthError('FEATURE_UNAVAILABLE', 503); },
+        epoch: () => { throw new AuthError('FEATURE_UNAVAILABLE', 503); }
+    });
+    for (const name of ['state', 'publish', 'epoch']) requireFunction(keyService[name], `groupKeys.${name}`);
     if (!middleware || typeof middleware !== 'object') throw new TypeError('createGroupRouter needs the authentication middleware.');
     requireFunction(middleware.requireAuth, 'requireAuth');
     requireFunction(middleware.requireCsrf, 'requireCsrf');
@@ -192,7 +203,13 @@ function createGroupRouter({ groups, groupMessages, features } = {}, middleware)
             const result = groupMessages.recordReceipt(request.auth, request.csrfProof, request.params.id, request.params.messageId, request.body);
             response.status(result.outcome === 'created' ? 201 : 200).json(result);
         },
-        G25: (request, response) => response.json(groupMessages.receipts(request.auth, request.params.id, request.params.messageId, request.query))
+        G25: (request, response) => response.json(groupMessages.receipts(request.auth, request.params.id, request.params.messageId, request.query)),
+        G27: (request, response) => response.json(keyService.state(request.auth, request.params.id, request.query)),
+        G28: (request, response) => {
+            const result = keyService.publish(request.auth, request.csrfProof, request.params.id, request.body);
+            response.status(result.created ? 201 : 200).json({ epoch: result.epoch });
+        },
+        G29: (request, response) => response.json(keyService.epoch(request.auth, request.params.id, request.params.keyId, request.query))
     });
     const table = GROUP_ROUTES;
     if (Object.keys(handlers).sort().join() !== table.map(row => row.id).sort().join()) {
@@ -207,6 +224,8 @@ function createGroupRouter({ groups, groupMessages, features } = {}, middleware)
     const gateStep = guard(() => gate.assertEnabled('groupApi'));
     const limitRequest = guard(request => groups.rate(isRead(request) ? 'read' : 'write', request.auth, sourceOf(request)));
     const messagingPath = request => /^\/(?:[^/]+\/(?:messages(?:\/[^/]+(?:\/receipts)?)?|read-position))\/?$/.test(request.path);
+    const keysPath = request => /^\/[^/]+\/keys(?:\/epochs(?:\/[^/]+)?)?\/?$/.test(request.path);
+    const epochPublishPath = request => request.method === 'POST' && /^\/[^/]+\/keys\/epochs\/?$/.test(request.path);
     const limitMessaging = guard(request => {
         if (!messagingPath(request)) return;
         const operation = request.method === 'POST' && /\/messages\/?$/.test(request.path) ? 'submit'
@@ -216,12 +235,14 @@ function createGroupRouter({ groups, groupMessages, features } = {}, middleware)
     const messagingGate = (request, response, next) => {
         const receiptList = request.method === 'GET' && /^\/[^/]+\/messages\/[^/]+\/receipts\/?$/.test(request.path);
         // G25 must reach its handler while disabled so membership visibility is checked before its 503.
-        if (messagingPath(request) && !receiptList && groups.features.groupMessaging !== true) return sendError(response, 'FEATURE_UNAVAILABLE', 503);
+        if ((messagingPath(request) || keysPath(request)) && !receiptList && groups.features.groupMessaging !== true) {
+            return sendError(response, 'FEATURE_UNAVAILABLE', 503);
+        }
         next();
     };
     const bodyStep = (request, response, next) => {
         if (isRead(request)) return next();
-        const maxBytes = messagingPath(request) ? MAX_MESSAGE_BODY_BYTES : MAX_BODY_BYTES;
+        const maxBytes = epochPublishPath(request) ? 262144 : messagingPath(request) ? MAX_MESSAGE_BODY_BYTES : MAX_BODY_BYTES;
         const length = Number(request.headers['content-length'] || 0);
         if (length > maxBytes) return sendError(response, 'PAYLOAD_TOO_LARGE', 413);
         // No body: req.body stays undefined and the validator of the operation answers 400 (DB5-R13.4).

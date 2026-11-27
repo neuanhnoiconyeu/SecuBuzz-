@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AuthUser } from '@/auth/authModel';
-import { BrandLogo } from '@/components/branding';
+import { AfterlifeScene, Ornament } from '@/components/afterlife/AfterlifeUI';
 import { Button } from '@/components/ui';
 import { ConversationSidebar } from '@/components/messenger/ConversationSidebar';
 import { useLiveKitConnection } from '@/voice/useLiveKitConnection';
@@ -25,10 +25,14 @@ export function VoiceRoomsWorkspace({ user, onClose, onLogout, isLoggingOut, log
   const [selected, setSelected] = useState(VOICE_ROOMS[0]!.id);
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const room = VOICE_ROOMS.find((entry) => entry.id === selected)!;
-  return <main className="app-shell"><div className="messenger-app voice-workspace">
-    <div className="messenger-window-chrome">SecuBuzz · Voice Rooms</div>
+  return <main className="app-shell" data-afterlife><AfterlifeScene variant="app" /><div className="messenger-app voice-workspace">
+    <div className="messenger-window-chrome">
+      <div className="al3-window-chrome-copy"><strong>SECUBUZZ</strong><span>/ AFTERLIFE V3</span></div>
+      <span className="al3-window-chrome-status">Voice rooms</span>
+    </div>
+    <Ornament variant="ribbon" className="al3-window-ornament" />
     <nav className="messenger-navigation voice-workspace-nav" aria-label="Voice room navigation">
-      <BrandLogo variant="compact" size="sm" decorative />
+      <span className="al3-rail-brand" aria-hidden="true" />
       <span className="voice-workspace-user" title={user.displayName}>{user.displayName}</span>
       <Button variant="ghost" size="sm" onClick={onClose}>Back to account</Button>
       <Button variant="outline" size="sm" disabled={isLoggingOut} loading={isLoggingOut} onClick={() => void onLogout()}>Sign Out</Button>

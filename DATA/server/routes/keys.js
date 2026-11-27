@@ -10,10 +10,12 @@ function createKeyRouters(service,middleware){
             if(!req.headers['transfer-encoding']&&!Number(req.headers['content-length']||0))return next();
             if(!req.is('application/json'))return sendError(res,'UNSUPPORTED_MEDIA_TYPE',415);
             return express.json({limit,strict:true,inflate:false})(req,res,next);});return r;}
-    const devices=router(req=>['GET','HEAD','POST'].includes(req.method)&&(/^\/devices\/?$/.test(req.path)||(req.method==='POST'&&/^\/devices\/[^/]+\/revoke\/?$/.test(req.path))));
+    const devices=router(req=>['GET','HEAD','POST'].includes(req.method)&&(/^\/devices\/?$/.test(req.path)||(req.method==='POST'&&/^\/devices\/[^/]+\/revoke\/?$/.test(req.path))||/^\/group-devices\/?$/.test(req.path)));
     devices.get('/devices',(req,res)=>res.json(service.list(req.auth,req.query)));
     devices.post('/devices',(req,res)=>{query(req.query,[]);const r=service.register(req.auth,req.csrfProof,req.body);res.status(r.created?201:200).json({device:r.device});});
     devices.post('/devices/:deviceId/revoke',(req,res)=>{query(req.query,[]);res.json(service.revoke(req.auth,req.csrfProof,req.params.deviceId,req.body));});
+    devices.get('/group-devices',(req,res)=>res.json(service.listGroupDevices(req.auth,req.query)));
+    devices.post('/group-devices',(req,res)=>{query(req.query,[]);const r=service.registerGroupDevice(req.auth,req.csrfProof,req.body);res.status(r.created?201:200).json({device:r.device});});
     const conversations=router(req=>['GET','HEAD','POST'].includes(req.method)&&(/^\/[^/]+\/keys\/?$/.test(req.path)&&req.method!=='POST'||/^\/[^/]+\/keys\/epochs\/?$/.test(req.path)&&req.method==='POST'||/^\/[^/]+\/keys\/epochs\/[^/]+\/?$/.test(req.path)&&req.method!=='POST'));
     conversations.get('/:id/keys',(req,res)=>res.json(service.state(req.auth,req.params.id,req.query)));
     conversations.get('/:id/keys/epochs/:keyId',(req,res)=>res.json(service.epoch(req.auth,req.params.id,req.params.keyId,req.query)));
