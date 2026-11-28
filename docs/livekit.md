@@ -27,10 +27,10 @@ Both URLs must match. Next.js public environment variables are embedded at build
 
 ## API integration
 
-The mountable handler is exported as `secubuzz-realtime-server/livekit`. Supply the same `SessionResolver` and `RealtimeAuthorizer` as Socket.IO. The callbacks below must come from the application's owning services; no production implementations exist in this checkout.
+The mountable handler is exported as `<APPLICATION_VOLUME>/livekit`. Supply the same `SessionResolver` and `RealtimeAuthorizer` as Socket.IO. The callbacks below must come from the application's owning services; no production implementations exist in this checkout.
 
 ```ts
-import { createLiveKitHttpHandler, loadLiveKitConfig } from 'secubuzz-realtime-server/livekit';
+import { createLiveKitHttpHandler, loadLiveKitConfig } from '<APPLICATION_VOLUME>/livekit';
 
 const voice = createLiveKitHttpHandler({
   config: loadLiveKitConfig(process.env),
@@ -58,7 +58,7 @@ Authentication failures return 401, denied room/origin/CSRF access 403, invalid 
 
 ## Frontend service
 
-`createSessionLiveKitConnection(user, authMode, onAuthenticationRequired)` uses the existing `AuthUser`, API auth mode and `meta[name="secubuzz-csrf-token"]` bootstrap. It rejects demo users, unconfigured URLs and disabled flags before fetching or loading the SDK.
+`createSessionLiveKitConnection(user, authMode, onAuthenticationRequired)` uses the existing `AuthUser`, API auth mode and `meta[name="<APPLICATION_VOLUME>"]` bootstrap. It rejects demo users, unconfigured URLs and disabled flags before fetching or loading the SDK.
 
 `useLiveKitConnection()` consumes `useAuth()` and owns/disposes a service for each `sessionVersion`. It revalidates auth after a token endpoint 401. Nothing connects on mount. `VoiceRoomsWorkspace` reuses the existing sidebar/panel and `useLiveVoiceRoom()` calls `service.connect(roomId)` or `service.disconnect()` from user actions. SDK connection/reconnection/disconnection events drive the UI. SDK completion, cancellation, room changes, logout, session replacement and late async results are guarded by session generations.
 

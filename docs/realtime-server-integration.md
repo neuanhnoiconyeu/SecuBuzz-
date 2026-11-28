@@ -34,7 +34,7 @@ const { attachRealtimeServer } = require('../server/src/index.ts');
 const httpServer = app.listen(PORT);
 const realtime = attachRealtimeServer(httpServer, {
   allowedOrigins: ['https://app.secubuzz.example'],   // exact origins, no wildcards
-  sessionCookieName: '__Host-secubuzz_session',        // the cookie your login endpoint sets
+  sessionCookieName: '__Host-<APPLICATION_VOLUME>',        // the cookie your login endpoint sets
   sessionResolver,  // your implementation (section 3)
   authorizer,       // your implementation (section 5)
   messageStore,     // optional now; enables read and delivery receipts (section 7)
@@ -66,7 +66,7 @@ npm start                     # node --env-file-if-exists=.env src/main.ts
 | `REALTIME_PATH` | `/socket.io` | Must equal the client's `NEXT_PUBLIC_REALTIME_PATH`. |
 | `REALTIME_NAMESPACE` | `/` | The client selects the namespace with the path of `NEXT_PUBLIC_REALTIME_URL`; keep `/` unless that URL has a matching path. |
 | `REALTIME_ALLOWED_ORIGINS` | empty (rejects all) | Comma-separated exact origins. HTTP only for `localhost`, `127.0.0.1`, `[::1]`. |
-| `REALTIME_SESSION_COOKIE` | `secubuzz_session` | Session cookie name. |
+| `REALTIME_SESSION_COOKIE` | `<APPLICATION_VOLUME>` | Session cookie name. |
 
 `GET /healthz` returns `{"status":"ok"}`. Attachment routes belong exclusively to the DB6 API host (`server/api-main.cjs`); the standalone realtime host returns 404 for them (see [attachments.md](attachments.md)). LiveKit routes retain their separate fail-closed configuration.
 
