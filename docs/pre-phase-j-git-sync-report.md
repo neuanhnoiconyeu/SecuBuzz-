@@ -160,3 +160,31 @@ Results:
 Phase J, deployment, feature activation and gate approval are **not** started. The v16 runtime was not
 migrated to v19. Any future promotion to v19 needs the owner to decide how to reconcile existing v16
 owner data against the new lineage; this report does not authorize or perform that data migration.
+
+## 12. Post-merge V19 cutover addendum (2026-11-27)
+
+The owner subsequently authorized the v19 runtime cutover. The earlier "no v19 volumes remain" and
+"v16 not migrated" statements describe the pre-cutover report time and are superseded by this addendum.
+
+Current state:
+
+- Authoritative local runtime: merged-source v19 on `localhost:3001`.
+- Fresh volumes: `<APPLICATION_VOLUME>`,
+  `<APPLICATION_VOLUME>`.
+- Preserved: `<APPLICATION_VOLUME>`,
+  `<APPLICATION_VOLUME>`, `<APPLICATION_VOLUME>`,
+  `<APPLICATION_VOLUME>`.
+- No existing database migration, ledger edit, volume deletion or owner-browser-key deletion occurred.
+- Pre-cutover backup: `<LOCAL_PATH>`.
+- Final containers healthy; migrations 1-19; integrity/FK pass; feature gates off.
+- Browser E2EE 40/40 and Submission MVP 43/43 pass.
+- Working-tree remediation and cutover changes remain uncommitted; no push.
+- Phase J implementation is complete at final acceptance; see `docs/phase-j-final-completion-report.md`.
+
+See `docs/pre-phase-j-v19-runtime-cutover.md` and `docs/pre-phase-j-final-acceptance.md`.
+
+## Phase J status note (2026-11-27)
+
+Phase J implementation is complete at the final acceptance report. Earlier sections of this sync
+report describe the pre-cutover state. Activation, commit/push and deployment remain owner-controlled
+and were not performed.

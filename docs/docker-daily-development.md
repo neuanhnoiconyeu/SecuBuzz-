@@ -141,12 +141,25 @@ history. Cookies are shared across localhost ports, so any later recovery sessio
 must also account for browser profile/session isolation. Restarting legacy
 recovery requires a separate explicit decision; it is not part of daily startup.
 
-Authenticated calling remains disabled. Default Compose has no LiveKit service;
-server-only credentials, reachable signaling/ICE/TURN infrastructure and real
-two-account audio/video delivery verification are still required. See
-[authenticated direct calls](authenticated-direct-calls.md); its older host
-inventory predates the current Docker installation. Do not enable flags alone or
-claim media E2EE.
+## Local direct calls (K5/K6)
+
+The authoritative local direct-call stack uses the reviewed calls overlay and the
+existing ignored development credentials:
+
+```powershell
+node docker/init-livekit.cjs   # only if docker/secrets/livekit is absent; never overwrite
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml up -d --wait --wait-timeout 300
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml ps
+```
+
+This publishes loopback-only LiveKit ports `127.0.0.1:7880`, `7881` and `7882/udp`.
+Community Voice Rooms are enabled by the dedicated voice-rooms overlay and are active locally. Physical two-device acceptance remains pending before public release.
+
+Calling uses WebRTC/SFU transport encryption only; media E2EE is not implemented.
+Physical two-device hardware, native screen-picker Stop-sharing and public
+WSS/TURN/HTTPS acceptance remain separate. To disable calling, stop the stack and
+restart with `compose.yaml` only (or an override setting the direct-call/LiveKit
+flags false); never delete the v20 volumes or restore v19.
 
 The existing [Database/Security review](database-security-integration-review.md)
 also records A1 (rollback-watermark identity binding) and A2 (stale pin plaintext
@@ -154,3 +167,38 @@ cache) as unresolved review blockers. They were not repaired or retested in this
 environment correction. Resolve and review them separately before merge approval.
 No application code, security protocol, migration, calling implementation or
 Compose configuration was modified by this correction.
+
+## Community Voice Rooms (active local)
+
+The authorized local stack uses all four overlays:
+
+```powershell
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml -f compose.group-messaging.yaml -f compose.voice-rooms.yaml up -d --wait --wait-timeout 300
+```
+
+It enables Voice Rooms while preserving direct calls and Group Messaging. Roll back by dropping
+`compose.voice-rooms.yaml` and recreating; preserve v20 data. Physical two-device acceptance remains
+pending before public release.
+
+## Isolated password-recovery capture testing
+
+Local capture-provider acceptance uses the ignored test harness and never sends email:
+
+```powershell
+node client/scripts/verify-k7-password-reset-session.cjs
+```
+
+It starts disposable DATA/Next processes, uses the local capture mailer and local LiveKit for the
+active-call check, and writes sanitized evidence under `tmp/k7/evidence`. Do not expose a capture
+mailbox or token-inspection endpoint on the authoritative app. Resend real delivery remains disabled.
+
+## Current Group Messaging local MVP startup
+
+```powershell
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml -f compose.group-messaging.yaml -f compose.voice-rooms.yaml up -d --wait --wait-timeout 300
+```
+
+This enables Group Messaging for the restricted local MVP only. Group Management stays on with
+50/20/10; Community Voice Rooms are active locally. SR004 raw-v1 remains in use and OP-10 is not passed; do
+not present this as public-release approval. Roll back by dropping `compose.group-messaging.yaml`
+and recreating; preserve v20 data.

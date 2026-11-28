@@ -23,6 +23,21 @@ installs, copied environment files, secrets, and database imports are not needed
 Initial image builds need registry, npm, and Debian package-network access.
 If port 3001 is occupied, identify its owner; do not stop unrelated processes.
 
+## Local direct calls
+
+The authoritative local direct-call overlay is:
+
+```powershell
+node docker/init-livekit.cjs   # only if credentials are absent
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml up -d --wait --wait-timeout 300
+```
+
+It adds a pinned local LiveKit `1.13.11` service on loopback ports `7880/7881` TCP
+and `7882/udp`. Community Voice Rooms are active locally through the dedicated
+voice-rooms overlay; physical two-device acceptance remains pending before public
+release. Use base `compose.yaml` only to return to the non-calling runtime; preserve
+v20 volumes and never restore v19. Media is transport-encrypted, not E2EE.
+
 ```powershell
 docker compose logs --tail 80 backend frontend
 docker compose stop
@@ -458,3 +473,22 @@ ports and synthetic databases; they do not use your running Compose DB. Browser
 and SQLite fixture artifacts remain private under the ignored evidence path.
 The Dockerfile integrity guards must succeed; a damaged/empty test image is not
 valid evidence. No host Node installation is needed for these Linux groups.
+
+## Community Voice Rooms (active local)
+
+```powershell
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml -f compose.group-messaging.yaml -f compose.voice-rooms.yaml up -d --wait --wait-timeout 300
+```
+
+Community Voice Rooms are active for restricted local use. Physical two-device acceptance remains
+pending before public release. Roll back by removing this overlay; direct calls and v20 data remain. Password-recovery capture testing is isolated and never sends real email.
+
+## Group Messaging local MVP (active)
+
+```powershell
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml -f compose.group-messaging.yaml -f compose.voice-rooms.yaml up -d --wait --wait-timeout 300
+```
+
+Group Messaging is restricted to the local MVP; SR004 is deferred and OP-10 is not passed. Direct
+calls/screen sharing remain in the calls overlay. Voice Rooms are active locally; physical
+acceptance remains pending.
