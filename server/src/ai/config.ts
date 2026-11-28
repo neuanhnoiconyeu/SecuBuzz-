@@ -24,6 +24,8 @@ export interface AiLimits {
   readonly projectPerMinute: number | null;
   /** Google project RPD from AI Studio. `null` only while remote AI is disabled. */
   readonly projectPerDay: number | null;
+  /** Google project input TPM; null only while remote AI is disabled. */
+  readonly projectTokensPerMinute: number | null;
   /** Active provider calls per quota scope. One per user is fixed policy. */
   readonly maxConcurrent: number;
   readonly maxInputChars: number;
@@ -196,14 +198,16 @@ export function loadAiConfig(env: NodeJS.ProcessEnv = process.env, options: Load
 
   const projectPerMinute = integer(env, 'AI_PROJECT_RPM', 1, 100_000, null);
   const projectPerDay = integer(env, 'AI_PROJECT_RPD', 1, 100_000, null);
-  if (enabled && (projectPerMinute === null || projectPerDay === null)) {
-    fail('AI_PROJECT_RPM and AI_PROJECT_RPD are required when AI_REMOTE_ENABLED=true. Copy them from the AI Studio rate-limit page.');
+  const projectTokensPerMinute = integer(env, 'AI_PROJECT_TPM', 1, 100_000_000, null);
+  if (enabled && (projectPerMinute === null || projectPerDay === null || projectTokensPerMinute === null)) {
+    fail('AI_PROJECT_RPM, AI_PROJECT_TPM and AI_PROJECT_RPD are required when AI_REMOTE_ENABLED=true. Copy them from the AI Studio rate-limit page.');
   }
   const limits: AiLimits = {
     userPerMinute: integer(env, 'AI_USER_RPM', 1, 1_000, AI_LIMIT_DEFAULTS.userPerMinute),
     userPerDay: integer(env, 'AI_USER_RPD', 1, 100_000, AI_LIMIT_DEFAULTS.userPerDay),
     projectPerMinute,
     projectPerDay,
+    projectTokensPerMinute,
     maxConcurrent: integer(env, 'AI_MAX_CONCURRENT', 1, 100, AI_LIMIT_DEFAULTS.maxConcurrent),
     maxInputChars: integer(env, 'AI_MAX_INPUT_CHARS', 1, AI_CONTRACT_MAX_INPUT, AI_LIMIT_DEFAULTS.maxInputChars),
     maxOutputTokens: integer(env, 'AI_MAX_OUTPUT_TOKENS', AI_OUTPUT_TOKEN_RANGE[0], AI_OUTPUT_TOKEN_RANGE[1], AI_LIMIT_DEFAULTS.maxOutputTokens),

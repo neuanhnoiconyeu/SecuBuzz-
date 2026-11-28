@@ -25,3 +25,5 @@ export type { AiConsentResponse, AiErrorBody, AiErrorCode, AiGenerationResponse,
 export { MemoryAiUsageStore, pacificDayKey, secondsUntilNextPacificMidnight } from './usage.ts';
 export type { AiReservation, AiReservationRequest, AiUsageLimits, AiUsageStore } from './usage.ts';
 export type { AiGenerationRequest } from './validation.ts';
+export { GeminiInputTokenCounter } from './tokens.ts';
+export type { AiInputTokenCounter, AiTokenPreflight, GeminiInputTokenCounterOptions } from './tokens.ts';

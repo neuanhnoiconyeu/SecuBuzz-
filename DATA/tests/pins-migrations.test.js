@@ -10,7 +10,7 @@ test('migration 8 is additive, preserves encrypted rows and original protection 
     migrate(db,{directory});direct(repositories);repositories.messages.insert(encrypted());
     const messages=db.prepare('SELECT * FROM Messages').all();
     const protectedObjects=db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all();
-    assert.deepEqual(migrate(db).applied,['0008-authenticated-message-pins.sql','0009-authenticated-message-reactions.sql','0010-encrypted-attachments.sql','0011-encrypted-message-revisions.sql','0012-groups.sql','0013-attachment-lifecycle.sql','0014-voice-rooms.sql','0015-conversation-customization.sql','0016-customization-retention.sql','0017-group-key-epochs.sql','0018-ai-usage.sql','0019-password-reset.sql']);
+    assert.deepEqual(migrate(db).applied,['0008-authenticated-message-pins.sql','0009-authenticated-message-reactions.sql','0010-encrypted-attachments.sql','0011-encrypted-message-revisions.sql','0012-groups.sql','0013-attachment-lifecycle.sql','0014-voice-rooms.sql','0015-conversation-customization.sql','0016-customization-retention.sql','0017-group-key-epochs.sql','0018-ai-usage.sql','0019-password-reset.sql','0020-ai-input-tpm.sql']);
     assert.deepEqual(db.prepare('SELECT * FROM Messages').all(),messages);
     // Migration 10 adds Attachments columns and 0017 adds group-domain ConversationKeyEpochs columns; other objects keep their SQL.
     for(const object of protectedObjects.filter(o=>o.name!=='Attachments'&&!(o.name==='ConversationKeyEpochs'&&o.type==='table')))assert.deepEqual(db.prepare('SELECT type,name,sql FROM sqlite_master WHERE name=? AND type=?').get(object.name,object.type),object);

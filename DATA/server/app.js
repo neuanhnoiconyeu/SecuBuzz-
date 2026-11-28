@@ -42,12 +42,18 @@ function isPlainFeatureObject(value) {
 /** Mounts the Phase 9B AI API with DATA's authoritative session/CSRF adapters and a durable store. */
 function createDataAiHandler({db,adapters,dependencies}) {
     try {
-        const { createAiHttpHandler, loadAiConfig } = require('../../server/src/ai/index.ts');
+        const { createAiHttpHandler, loadAiConfig, GeminiInputTokenCounter } = require('../../server/src/ai/index.ts');
         const { createSqliteAiUsageStore } = require('./ai/usageStore');
         const aiConfig = dependencies.aiConfig ?? loadAiConfig(process.env);
         const usageStore = dependencies.aiUsageStore ?? (aiConfig.enabled ? createSqliteAiUsageStore(db) : null);
+        // Production integration: the countTokens adapter uses the same server-only key/fetch seam.
+        const tokenCounter = dependencies.aiTokenCounter ?? (aiConfig.enabled && aiConfig.apiKeyConfigured
+            ? new GeminiInputTokenCounter({ model: aiConfig.model, apiKey: aiConfig.geminiApiKey(), timeoutMs: aiConfig.timeoutMs,
+                ...(dependencies.aiFetch ? { fetch: dependencies.aiFetch } : {}) })
+            : undefined);
         return createAiHttpHandler({ config: aiConfig, sessionResolver: adapters.sessionResolver,
             csrfVerifier: adapters.csrfVerifier, ...(usageStore ? { usageStore } : {}),
+            ...(tokenCounter ? { tokenCounter } : {}),
             ...(dependencies.aiFetch ? { fetch: dependencies.aiFetch } : {}),
             ...(dependencies.aiNow ? { now: dependencies.aiNow } : {}),
             ...(dependencies.aiLogger ? { logger: dependencies.aiLogger } : {}) });

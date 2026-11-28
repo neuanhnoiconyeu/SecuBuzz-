@@ -44,6 +44,7 @@ describe('loadAiConfig', () => {
       userPerMinute: AI_LIMIT_DEFAULTS.userPerMinute,
       userPerDay: AI_LIMIT_DEFAULTS.userPerDay,
       projectPerMinute: 50,
+      projectTokensPerMinute: 250_000,
       projectPerDay: 500,
       maxConcurrent: AI_LIMIT_DEFAULTS.maxConcurrent,
       maxInputChars: 8_000,
@@ -54,6 +55,22 @@ describe('loadAiConfig', () => {
     assert.equal(config.sessionCookieName, 'secubuzz_session');
     assert.deepEqual([...config.allowedOrigins], ['http://localhost:3000']);
     assert.equal(config.consentSecretSource, 'configured');
+  });
+
+  test('accepts the confirmed K4 Free Tier settings for the local 3001 origin while disabled', () => {
+    const config = loadAiConfig({
+      ...templateEnv, AI_ALLOWED_ORIGINS: 'http://localhost:3001',
+      AI_PROJECT_RPM: '15', AI_PROJECT_TPM: '250000', AI_PROJECT_RPD: '500', AI_USER_RPM: '3', AI_USER_RPD: '25',
+      AI_MAX_CONCURRENT: '2', AI_MAX_INPUT_CHARS: '8000', AI_MAX_OUTPUT_TOKENS: '2048', AI_TIMEOUT_MS: '12000',
+    });
+    assert.equal(config.enabled, false);
+    assert.deepEqual([...config.allowedOrigins], ['http://localhost:3001']);
+    assert.deepEqual(config.limits, {
+      userPerMinute: 3, userPerDay: 25, projectPerMinute: 15, projectTokensPerMinute: 250_000, projectPerDay: 500,
+      maxConcurrent: 2, maxInputChars: 8_000, maxOutputTokens: 2_048,
+    });
+    assert.equal(config.timeoutMs, 12_000);
+    assert.equal(config.geminiApiKey(), null);
   });
 
   test('rejects other providers and models, and never switches models', () => {
@@ -81,8 +98,9 @@ describe('loadAiConfig', () => {
   });
 
   test('requires the project quota figures from AI Studio and supplies no defaults for them', () => {
-    assert.throws(() => loadAiConfig(aiEnv({ AI_PROJECT_RPM: undefined })), /AI_PROJECT_RPM and AI_PROJECT_RPD are required/);
-    assert.throws(() => loadAiConfig(aiEnv({ AI_PROJECT_RPD: '' })), /AI_PROJECT_RPM and AI_PROJECT_RPD are required/);
+    assert.throws(() => loadAiConfig(aiEnv({ AI_PROJECT_RPM: undefined })), /AI_PROJECT_RPM, AI_PROJECT_TPM and AI_PROJECT_RPD are required/);
+    assert.throws(() => loadAiConfig(aiEnv({ AI_PROJECT_TPM: undefined })), /AI_PROJECT_RPM, AI_PROJECT_TPM and AI_PROJECT_RPD are required/);
+    assert.throws(() => loadAiConfig(aiEnv({ AI_PROJECT_RPD: '' })), /AI_PROJECT_RPM, AI_PROJECT_TPM and AI_PROJECT_RPD are required/);
     const disabled = loadAiConfig({ ...templateEnv, AI_PROJECT_RPM: '7' });
     assert.equal(disabled.limits.projectPerMinute, 7);
     assert.equal(disabled.limits.projectPerDay, null);
@@ -90,7 +108,7 @@ describe('loadAiConfig', () => {
 
   test('validates every numeric setting range', () => {
     const invalid: Array<[string, string]> = [
-      ['AI_PROJECT_RPM', '0'], ['AI_PROJECT_RPM', '-1'], ['AI_PROJECT_RPM', '1.5'], ['AI_PROJECT_RPM', 'ten'], ['AI_PROJECT_RPD', '100001'],
+      ['AI_PROJECT_RPM', '0'], ['AI_PROJECT_RPM', '-1'], ['AI_PROJECT_RPM', '1.5'], ['AI_PROJECT_RPM', 'ten'], ['AI_PROJECT_TPM', '0'], ['AI_PROJECT_TPM', '250000001'], ['AI_PROJECT_RPD', '100001'],
       ['AI_USER_RPM', '0'], ['AI_USER_RPD', '0'], ['AI_MAX_CONCURRENT', '0'], ['AI_MAX_CONCURRENT', '101'],
       ['AI_MAX_INPUT_CHARS', '0'], ['AI_MAX_INPUT_CHARS', '8001'], ['AI_MAX_OUTPUT_TOKENS', '255'], ['AI_MAX_OUTPUT_TOKENS', '3001'],
       ['AI_TIMEOUT_MS', '999'], ['AI_TIMEOUT_MS', '15000'], ['AI_TIMEOUT_MS', ' 12000'],

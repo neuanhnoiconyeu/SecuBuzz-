@@ -7,11 +7,12 @@ const { createClock } = require('./support/groups');
 const { loadAiConfig, AI_DISCLOSURE, computePayloadDigest } = require('../../server/src/ai/index.ts');
 
 const ORIGIN = 'http://localhost:3000';
+const tokenCounter = { async countInputTokens() { return { estimatedInputTokens: 2, countedInputTokens: 3, reservedInputTokens: 100 }; } };
 
 function enabledConfig(overrides = {}) {
   return loadAiConfig({
     NODE_ENV: 'test', AI_REMOTE_ENABLED: 'true', AI_PROVIDER: 'gemini', GEMINI_MODEL: 'gemini-3.5-flash-lite',
-    GEMINI_API_KEY: 'k'.repeat(32), AI_PROJECT_RPM: '60', AI_PROJECT_RPD: '1000',
+    GEMINI_API_KEY: 'k'.repeat(32), AI_PROJECT_RPM: '60', AI_PROJECT_TPM: '250000', AI_PROJECT_RPD: '1000',
     AI_CONSENT_SECRET: 's'.repeat(32), AI_ALLOWED_ORIGINS: ORIGIN, AI_QUOTA_SCOPE: 'fixture',
     AI_USER_RPM: '3', AI_USER_RPD: '25', ...overrides,
   });
@@ -40,7 +41,7 @@ async function consent(actor, request) {
 test('mounted AI API enforces auth, CSRF, consent, privacy and quotas', async t => {
   const counter = { calls: 0 };
   const clock = createClock();
-  const f = await httpGroupFixture(t, { clock, createGroup: false, aiConfig: enabledConfig(), aiFetch: mockFetch(counter), aiNow: () => clock.now() });
+  const f = await httpGroupFixture(t, { clock, createGroup: false, aiConfig: enabledConfig(), aiFetch: mockFetch(counter), aiTokenCounter: tokenCounter, aiNow: () => clock.now() });
   const actor = f.actors.member;
   const request = { task: 'chat', input: 'Hello from the audit' };
 
@@ -92,7 +93,7 @@ test('durable quota survives a restart and disabled AI fails closed', async t =>
   const counter = { calls: 0 };
   const clock = createClock();
   const f = await httpGroupFixture(t, {
-    clock, createGroup: false, aiConfig: enabledConfig({ AI_USER_RPM: '1', AI_USER_RPD: '1' }), aiFetch: mockFetch(counter), aiNow: () => clock.now(),
+    clock, createGroup: false, aiConfig: enabledConfig({ AI_USER_RPM: '1', AI_USER_RPD: '1' }), aiFetch: mockFetch(counter), aiTokenCounter: tokenCounter, aiNow: () => clock.now(),
   });
   const actor = f.actors.member;
   const request = { task: 'chat', input: 'Quota test' };

@@ -184,6 +184,7 @@ additions are renumbered after them:
 | `0017-group-key-epochs.sql` | OD-19 group key epochs and group-owned proof/wrap tables. Additive; does not change direct-message envelopes. Group messaging remains gated. |
 | `0018-ai-usage.sql` | Durable AI usage counters, concurrency leases and consent nonces. Stores no prompts, responses, provider credentials or consent secrets. |
 | `0019-password-reset.sql` | SHA-256 password-reset token digests with expiry/consumption state. No plaintext password or raw token is stored. |
+| `0020-ai-input-tpm.sql` | Additive durable AI input-token reservation/reconciliation columns and bounded quota-clock/invariant/preflight tables. Historical rows remain valid with NULL token fields; no prompt, response, credential or secret content is stored. |
 
 The runner still validates the entire contiguous history and checksums before applying anything. Existing
 local v16 ledgers that applied the pre-reconciliation local 0014-0016 names are not an ordinary v19

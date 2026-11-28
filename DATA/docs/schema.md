@@ -1,6 +1,6 @@
 # DATA schema and ERD
 
-Current working-tree schema is version 19 (`0019-password-reset.sql`).
+Current working-tree schema is version 20 (`0020-ai-input-tpm.sql`).
 The additive group schema is documented below. The existing DB-4B key schema is unchanged:
 `0007-recipient-keys.sql` adds DeviceKeys
 (public signing/agreement points, self-signature, account ownership, stable deviceId,
@@ -112,6 +112,7 @@ Encryption metadata is stored unchanged: algorithm, version, encoding, IV, ciphe
 | 17 | `0017-group-key-epochs.sql` |
 | 18 | `0018-ai-usage.sql` |
 | 19 | `0019-password-reset.sql` |
+| 20 | `0020-ai-input-tpm.sql` |
 
 ### Added tables
 
@@ -228,7 +229,7 @@ references. These tables are included in DATA group snapshots so mutation and
 rollback checks cover V2.5 state as well as group and messaging data.
 
 
-## Reconciled local extensions (0017-0019)
+## Reconciled local extensions (0017-0020)
 
 After the published upstream 0014-0016 voice-room/customization/retention objects, the reconciled lineage
 adds:
@@ -237,6 +238,7 @@ adds:
   columns/guards on the immutable key-epoch ledger.
 - Migration 18: `AiUsageEvents`, `AiUsageLeases`, `AiConsentNonces` with their indexes.
 - Migration 19: `PasswordResetTokens` with digest-only tokens and expiry/consumption indexes.
+- Migration 20: additive AI input-token accounting columns on `AiUsageEvents`, `AiTokenPreflights`, `AiQuotaClock` and `AiQuotaInvariantFailures`. Historical 0018 rows remain NULL; no prompt/response/credential content is stored.
 
 All are additive to the upstream schema; no published upstream migration SQL, ledger row or checksum is
 modified.

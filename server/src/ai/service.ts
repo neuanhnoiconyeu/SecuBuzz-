@@ -12,6 +12,7 @@ import { AI_DISCLOSURE, computePayloadDigest, issueConsentToken, verifyConsentTo
 import type { AiTextProvider, ProviderOutcome } from './gemini.ts';
 import { assessPrivacy } from './privacy.ts';
 import { buildPrompt } from './prompts.ts';
+import { parseTokenPreflight, type AiInputTokenCounter } from './tokens.ts';
 import type { AiConsentResponse, AiErrorCode, AiGenerationResponse, AiTask } from './protocol.ts';
 import { parseReservation, type AiUsageStore, type BreakerCode, type ProviderBreaker } from './usage.ts';
 import { parseConsentBody, parseGenerationBody } from './validation.ts';
@@ -37,6 +38,7 @@ export interface AiServiceOptions {
   readonly config: AiConfig;
   readonly usageStore: AiUsageStore;
   readonly provider: AiTextProvider;
+  readonly tokenCounter: AiInputTokenCounter;
   readonly breaker: ProviderBreaker;
   readonly logger: RealtimeLogger;
   readonly now: () => number;
@@ -47,6 +49,8 @@ export interface AiServiceOptions {
 const LEASE_MARGIN_MS = 5_000;
 /** Retry-After for a refused concurrent request. */
 const BUSY_RETRY_SECONDS = 2;
+/** Bound count-only attempts, including refusals, without obscuring generation RPM/RPD. */
+const PREFLIGHT_ATTEMPT_MULTIPLIER = 4;
 const BREAKER_CODES = new Set<AiErrorCode>(['AI_RATE_LIMITED', 'AI_DAILY_QUOTA_EXHAUSTED', 'AI_PROVIDER_UNAVAILABLE']);
 
 function refused(code: AiErrorCode, reason: string, extra: { retryAfterSeconds?: number; task?: AiTask } = {}): AiServiceResult<never> {
@@ -94,7 +98,8 @@ export class AiService {
     const { limits } = config;
     const scopePerMinute = limits.projectPerMinute;
     const scopePerDay = limits.projectPerDay;
-    if (scopePerMinute === null || scopePerDay === null) return refused('AI_NOT_CONFIGURED', 'project_limits', { task });
+    const scopeTokensPerMinute = limits.projectTokensPerMinute;
+    if (scopePerMinute === null || scopePerDay === null || scopeTokensPerMinute === null) return refused('AI_NOT_CONFIGURED', 'project_limits', { task });
     const circuit = breaker.state(started);
     if (circuit.open) return refused(circuit.code, 'breaker_open', { retryAfterSeconds: circuit.retryAfterSeconds, task });
 
@@ -113,6 +118,36 @@ export class AiService {
     if (consumed.value !== true) return refused('AI_CONSENT_REQUIRED', 'consent_replayed', { task });
     if (signal.aborted) return refused('AI_CANCELLED', 'client_cancelled', { task });
 
+    if (!usageStore.admitPreflight || !usageStore.reconcile) return refused('AI_NOT_CONFIGURED', 'token_store_missing', { task });
+    const quotaLimits = {
+      userPerMinute: limits.userPerMinute, userPerDay: limits.userPerDay,
+      scopePerMinute, scopePerDay, scopeTokensPerMinute,
+      maxConcurrentPerScope: limits.maxConcurrent,
+    };
+    const preflightLimits = {
+      ...quotaLimits,
+      userPerMinute: limits.userPerMinute * PREFLIGHT_ATTEMPT_MULTIPLIER,
+      userPerDay: limits.userPerDay * PREFLIGHT_ATTEMPT_MULTIPLIER,
+      scopePerMinute: scopePerMinute * PREFLIGHT_ATTEMPT_MULTIPLIER,
+      scopePerDay: scopePerDay * PREFLIGHT_ATTEMPT_MULTIPLIER,
+    };
+    const admitted = await callAdapter(() => usageStore.admitPreflight!(this.scope, actor.userId, new Date(now()), preflightLimits), adapterTimeoutMs);
+    if (!admitted.ok) return refused('AI_SERVICE_UNAVAILABLE', `preflight_${admitted.reason}`, { task });
+    const admission = parseReservation(admitted.value);
+    if (!admission) return refused('AI_SERVICE_UNAVAILABLE', 'preflight_malformed', { task });
+    if (admission.status !== 'reserved') return refused(
+      admission.status === 'user_day' || admission.status === 'scope_day' ? 'AI_DAILY_QUOTA_EXHAUSTED' :
+        admission.status === 'quota_invariant' ? 'AI_SERVICE_UNAVAILABLE' : 'AI_RATE_LIMITED',
+      `preflight_${admission.status}`,
+      { task, ...('retryAfterSeconds' in admission ? { retryAfterSeconds: admission.retryAfterSeconds } : {}) },
+    );
+    const prompt = buildPrompt(request);
+    const counted = await callAdapter(() => this.#options.tokenCounter.countInputTokens(prompt, signal), config.timeoutMs);
+    if (!counted.ok) return refused(signal.aborted ? 'AI_CANCELLED' : 'AI_SERVICE_UNAVAILABLE', `token_count_${counted.reason}`, { task });
+    const preflight = parseTokenPreflight(counted.value, scopeTokensPerMinute);
+    if (!preflight) return refused('AI_SERVICE_UNAVAILABLE', 'token_count_invalid', { task });
+    if (signal.aborted) return refused('AI_CANCELLED', 'client_cancelled', { task });
+
     const reservationId = randomUUID();
     const reservedAt = now();
     const reserved = await callAdapter(() => usageStore.reserve({
@@ -121,13 +156,9 @@ export class AiService {
       reservationId,
       now: new Date(reservedAt),
       leaseExpiresAt: new Date(reservedAt + config.timeoutMs + LEASE_MARGIN_MS),
-      limits: {
-        userPerMinute: limits.userPerMinute,
-        userPerDay: limits.userPerDay,
-        scopePerMinute,
-        scopePerDay,
-        maxConcurrentPerScope: limits.maxConcurrent,
-      },
+      limits: quotaLimits,
+      estimatedInputTokens: preflight.estimatedInputTokens,
+      reservedInputTokens: preflight.reservedInputTokens,
     }), adapterTimeoutMs);
     if (!reserved.ok) {
       // A late success may still have created the lease; release it. The count is kept (conservative).
@@ -147,15 +178,18 @@ export class AiService {
         return refused('AI_RATE_LIMITED', reservation.status, { retryAfterSeconds: BUSY_RETRY_SECONDS, task });
       case 'user_minute':
       case 'scope_minute':
+      case 'scope_tokens':
         return refused('AI_RATE_LIMITED', reservation.status, { retryAfterSeconds: reservation.retryAfterSeconds, task });
       case 'user_day':
       case 'scope_day':
         return refused('AI_DAILY_QUOTA_EXHAUSTED', reservation.status, { retryAfterSeconds: reservation.retryAfterSeconds, task });
+      case 'quota_invariant':
+        return refused('AI_SERVICE_UNAVAILABLE', reservation.status, { task });
     }
 
     let outcome: ProviderOutcome;
     try {
-      outcome = await provider.generate(buildPrompt(request), signal);
+      outcome = await provider.generate(prompt, signal);
     } catch {
       outcome = {
         ok: false,
@@ -163,8 +197,14 @@ export class AiService {
         reason: 'provider_threw',
         diagnostics: { providerStatus: null, providerStatusText: null, providerReason: null, networkCode: null },
       };
-    } finally {
-      this.#release(reservationId);
+    }
+
+    const actual = outcome.ok ? outcome.usage.promptTokens : null;
+    const reconciled = await callAdapter(() => usageStore.reconcile!(this.scope, reservationId, actual, new Date(now())), adapterTimeoutMs);
+    this.#release(reservationId);
+    if (!reconciled.ok || !reconciled.value || !['recorded', 'already'].includes(reconciled.value.status) || (outcome.ok && actual === null)) {
+      safeLog(logger, 'warn', 'ai.usage.reconciliation_failed', { reason: reconciled.ok ? reconciled.value?.status ?? 'malformed' : reconciled.reason });
+      return refused('AI_SERVICE_UNAVAILABLE', 'usage_reconciliation', { task });
     }
 
     const durationMs = Math.max(0, now() - started);

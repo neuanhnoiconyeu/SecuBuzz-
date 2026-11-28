@@ -60,6 +60,7 @@ export function describeAiConfig(env: NodeJS.ProcessEnv, context: AiConfigReport
     const { limits } = config;
     lines.push(
       limit(env, 'AI_PROJECT_RPM', limits.projectPerMinute, null, 'Google project quota'),
+      limit(env, 'AI_PROJECT_TPM', limits.projectTokensPerMinute, null, 'Google project input-token quota'),
       limit(env, 'AI_PROJECT_RPD', limits.projectPerDay, null, 'Google project quota, resets at midnight Pacific'),
       limit(env, 'AI_USER_RPM', limits.userPerMinute, AI_LIMIT_DEFAULTS.userPerMinute, 'SecuBuzz policy'),
       limit(env, 'AI_USER_RPD', limits.userPerDay, AI_LIMIT_DEFAULTS.userPerDay, 'SecuBuzz policy'),

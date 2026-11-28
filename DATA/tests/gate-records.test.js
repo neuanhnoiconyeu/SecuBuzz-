@@ -96,6 +96,20 @@ test('T-5C-48: committed environment and Docker examples never enable a switch o
     const approvedGroupManagementFile = path.join('docker','submission.env.example');
     for (const relative of files) {
         const source = fs.readFileSync(path.join(ROOT, relative), 'utf8');
+        if (relative === 'compose.yaml') {
+            // Owner-approved restricted-MVP Group Management is active in the authoritative
+            // Compose file; group messaging and attachments remain explicitly disabled.
+            assert.match(source, /^      GROUPS_API_ENABLED: "true"$/m, `${relative}: group management is explicitly enabled`);
+            assert.match(source, /^      GROUP_MESSAGING_ENABLED: "false"$/m, `${relative}: group messaging stays off`);
+            assert.match(source, /^      GROUP_MAX_MEMBERS: "50"$/m, `${relative}: member limit`);
+            assert.match(source, /^      GROUP_MAX_PENDING_INVITATIONS_PER_GROUP: "20"$/m, `${relative}: pending/group limit`);
+            assert.match(source, /^      GROUP_MAX_PENDING_INVITATIONS_PER_INVITEE: "10"$/m, `${relative}: pending/invitee limit`);
+            assert.doesNotMatch(source, /(?:^|\s)ATTACHMENTS_API_ENABLED\s*[:=]\s*['"]?true(?:['"]|\s|$)/im, `${relative}: attachments stay off`);
+            assert.doesNotMatch(source, /^      ATTACHMENTS_API_GATE_RECORD=[^\r\n]+/m, `${relative}: no attachment gate record`);
+            assert.doesNotMatch(source, /(?:^|\s)NEXT_PUBLIC_(?:ATTACHMENT_API_READY|GROUPS_UI_READY)\s*[:=]\s*['"]?true(?:['"]|\s|$)/im,
+                `${relative}: client readiness stays false`);
+            continue;
+        }
         if (relative === approvedGroupManagementFile) {
             assert.match(source, /^GROUPS_API_ENABLED=true\r?$/m, `${relative}: group management is explicitly enabled`);
             assert.match(source, /^GROUPS_API_GATE_RECORD=GR-GROUP-MANAGEMENT-2026-11-23\r?$/m, `${relative}: approved group record`);

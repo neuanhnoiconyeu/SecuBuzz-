@@ -29,7 +29,8 @@ const MESSAGING_SNAPSHOT_TABLES = ['ConversationPinVersions','MessagePins','Mess
     'MessageReactionActors','MessageReactionOperations','EncryptedAttachmentBatches','MessageEditRevisions'];
 const GROUP_E2EE_SNAPSHOT_TABLES = ['GroupDeviceKeys', 'GroupKeyWraps', 'GroupMessageProofs'];
 const CUSTOMIZATION_SNAPSHOT_TABLES = ['ConversationNicknames','ConversationThemes','UserProfileAvatars'];
-const P21_TABLES = [...GROUP_SNAPSHOT_TABLES,...MESSAGING_SNAPSHOT_TABLES,'VoiceRooms',...CUSTOMIZATION_SNAPSHOT_TABLES,...GROUP_E2EE_SNAPSHOT_TABLES,'AiUsageEvents','AiUsageLeases','AiConsentNonces','PasswordResetTokens'];
+const P21_TABLES = [...GROUP_SNAPSHOT_TABLES,...MESSAGING_SNAPSHOT_TABLES,'VoiceRooms',...CUSTOMIZATION_SNAPSHOT_TABLES,...GROUP_E2EE_SNAPSHOT_TABLES,
+    'AiUsageEvents','AiUsageLeases','AiConsentNonces','AiQuotaClock','AiQuotaInvariantFailures','AiTokenPreflights','PasswordResetTokens'];
 const TABLES_0012 = ['GroupExtensions', 'GroupMembershipIntervals', 'ConversationInvitations', 'GroupReadPositions', 'GroupCreationKeys'];
 // The headers app.js sets on every response (NFR-08), transcribed independently of the helper.
 const EXPECTED_HEADERS = {
