@@ -93,6 +93,14 @@ test('a genuine signature/key verification failure remains visible and does not 
   expect(review).not.toHaveBeenCalled();
 });
 
+test('conversation-list verification failure replaces device readiness and keeps the proof error visible', async () => {
+  const f = await fixture(); f.initialize.mockResolvedValue(f.device);
+  jest.spyOn(f.session.api, 'conversations').mockRejectedValue(new E2eeError('invalid_proof'));
+  render(<SecureConversationPanel session={f.session} selectedId={null} onSelect={jest.fn()} displayName="Alice" />);
+  expect(await screen.findByText('Key verification failed', { exact: true })).toBeInTheDocument();
+  expect(screen.queryByText('Secure device ready')).not.toBeInTheDocument();
+});
+
 test('blocked or missing conversation history has an access state rather than an empty-message prompt', async () => {
   const f = await fixture(); f.initialize.mockResolvedValue(f.device);
   jest.spyOn(f.session.api, 'conversations').mockResolvedValue({ items: [], nextCursor: null });

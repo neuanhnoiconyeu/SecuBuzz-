@@ -1,4 +1,4 @@
-const { authProxyRewrites, socialProxyRewrites, messagingProxyRewrites, groupsProxyRewrites, realtimeProxyRewrites } = require('./authProxy.cjs');
+const { authProxyRewrites, socialProxyRewrites, messagingProxyRewrites, groupsProxyRewrites, realtimeProxyRewrites, aiProxyRewrites } = require('./authProxy.cjs');
 const { callingRewrites } = require('./dev/callingProxy.cjs');
 const developmentCallingRoutes = callingRewrites();
 const isolatedDist = process.env.CLIENT_TEST_DIST_DIR;
@@ -20,7 +20,7 @@ const nextConfig = {
   poweredByHeader: false,
   ...(developmentCallingRoutes.length ? { skipTrailingSlashRedirect: true } : {}),
   async rewrites() {
-    const dataRoutes = [...authProxyRewrites(), ...socialProxyRewrites(), ...messagingProxyRewrites(), ...groupsProxyRewrites(), ...realtimeProxyRewrites()];
+    const dataRoutes = [...authProxyRewrites(), ...socialProxyRewrites(), ...messagingProxyRewrites(), ...groupsProxyRewrites(), ...realtimeProxyRewrites(), ...aiProxyRewrites()];
     if (!developmentCallingRoutes.length) return dataRoutes;
     // The explicitly enabled loopback harness owns only its exact overlapping routes.
     const callingPaths = new Set(developmentCallingRoutes.map(route => route.source));

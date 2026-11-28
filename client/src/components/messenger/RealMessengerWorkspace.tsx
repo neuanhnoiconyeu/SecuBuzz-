@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut } from 'lucide-react';
 import { AfterlifeScene, PixelBadge } from '@/components/afterlife/AfterlifeUI';
 import { Button } from '@/components/ui';
 import { FriendsPage } from '@/components/friends/FriendsPage';
 import { GroupsPage } from '@/components/groups/GroupsPage';
 import { FileManagementCenter } from '@/components/files/FileManagementCenter';
+import { AIHub } from '@/components/ai/AIHub';
+import { createAIProvider } from '@/ai/demoAIProvider';
 import { ProfileDialog } from '@/components/profile/ProfileDialog';
 import { useAuth } from '@/auth/AuthProvider';
 import { ApiError, type SessionApi } from '@/api/sessionApi';
@@ -60,6 +62,20 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
   const auth = useAuth();
   const profile = useCurrentProfile(resources.profiles);
   const friends = useFriends(resources.friends);
+  const aiProvider = useMemo(() => createAIProvider(auth.user?.isDemo ?? false), [auth.user?.isDemo]);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_AI_REMOTE_READY !== 'true') return;
+    let active = true;
+    void resources.api.request('/api/auth/csrf').then(result => {
+      if (!active || !result || typeof result !== 'object') return;
+      const token = (result as { csrfToken?: unknown }).csrfToken;
+      if (typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) return;
+      let meta = document.querySelector<HTMLMetaElement>('meta[name="secubuzz-csrf-token"]');
+      if (!meta) { meta = document.createElement('meta'); meta.name = 'secubuzz-csrf-token'; document.head.appendChild(meta); }
+      meta.content = token;
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [resources.api]);
   useEffect(() => { void resources.live?.refresh().catch(() => {}); }, [resources.live, friends.snapshot]);
   const [section, setSection] = useState<MessengerSection>('chats');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -120,19 +136,8 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
           onOpenConversation={conversationId => { setConversationId(conversationId); selectSection('chats'); }}
           onOpenGroup={groupId => { setGroupFocus(groupId); selectSection('groups'); }} />
       </section>
-      <section id="ai-hub" className="messenger-security-section" hidden={section !== 'ai'} aria-labelledby="real-ai-title">
-        <div className="security-page-heading"><h1 id="real-ai-title" className="display-heading display-heading--page">AI Hub</h1>
-          <p>AI tools are not connected for this account.</p></div>
-        <div className="al3-state al3-state--unavailable">
-          <span className="al3-state__mascot" aria-hidden="true" />
-          <PixelBadge tone="warning">Not connected</PixelBadge>
-          <h2 className="display-heading al3-state__title">The ghost is off duty.</h2>
-          <p className="al3-state__copy">
-            This account can use encrypted messaging, friends, groups and files. AI tools need an approved
-            AI service before they can process text, and nothing is sent anywhere from this screen.
-          </p>
-        </div>
-      </section>
+      <AIHub active={section === 'ai'} provider={aiProvider} conversationId={conversationId ?? ''}
+        entry={null} onReviewDraft={() => {}} />
       <section id="security" className="messenger-security-section" hidden={section !== 'security'} aria-labelledby="real-security-title">
         <div className="security-page-heading"><h1 id="real-security-title" className="display-heading display-heading--page">Security</h1>
           <p>Your account uses server-verified sessions. Profile and friendship changes require a security check.</p>

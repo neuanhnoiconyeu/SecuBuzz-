@@ -46,7 +46,8 @@ function preparationStatus(error: unknown): string {
     : error.code === 'not_found' ? 'Conversation unavailable' : 'Secure conversation service unavailable';
   return error instanceof E2eeError && error.code === 'keys_changed' ? 'Recipient keys changed'
     : error instanceof E2eeError && error.code === 'recipient_missing' ? 'Waiting for recipient keys'
-      : error instanceof E2eeError && error.code === 'device_revoked' ? 'Device revoked' : 'Key verification failed';
+      : error instanceof E2eeError && error.code === 'incompatible_service' ? 'Secure messaging contract incompatible'
+        : error instanceof E2eeError && error.code === 'device_revoked' ? 'Device revoked' : 'Key verification failed';
 }
 const formatBytes = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MB` : value >= 1024 ? `${Math.round(value / 1024)} KB` : `${value} B`;
 export function SecureConversationPanel({ session, live, active = true, selectedId, onSelect, displayName, onOpenVoiceRooms, onOpenFriends, onNewConversation, buzzController }: {
@@ -164,10 +165,10 @@ export function SecureConversationPanel({ session, live, active = true, selected
   useEffect(() => { if (selectedId) { setMobileListOpen(false); heading.current?.focus(); } }, [selectedId]);
   const visible = active && (!narrow || !mobileListOpen);
   const loadList = useCallback(async (next?: string) => {
-    if (live) { try { await live.refresh(); } catch (e) { if (alive.current) setError(securityMessage(e)); } return; }
+    if (live) { try { await live.refresh(); } catch (e) { if (alive.current) { setError(securityMessage(e)); setStatus(preparationStatus(e)); } } return; }
     try { const page = await session.api.conversations(next); if (!alive.current) return;
       setConversations(previous => next ? [...new Map([...previous, ...page.items].map(c => [c.id, c])).values()] : page.items); setListCursor(page.nextCursor);
-    } catch (e) { if (alive.current) setError(securityMessage(e)); }
+    } catch (e) { if (alive.current) { setError(securityMessage(e)); setStatus(preparationStatus(e)); } }
   }, [session, live]);
   const initialize = useCallback(async (enroll = false) => {
     setInitializing(true); setReadyId(null); setStatus(enroll ? 'Enrolling secure device…' : 'Restoring secure device…'); setError('');
@@ -418,8 +419,10 @@ export function SecureConversationPanel({ session, live, active = true, selected
             </details>
   );
 
+  const displayStatus = deviceReady && messageError && status === 'Secure device ready'
+    ? 'Device enrolled; secure state not verified' : status;
   const deviceNotice = <>
-    <div className={deviceReady && !messageError ? 'sr-only' : styles.notice} role="status" aria-live="polite">{status}</div>
+    <div className={deviceReady && !messageError ? 'sr-only' : styles.notice} role="status" aria-live="polite">{displayStatus}</div>
     {!deviceReady && <div className={styles.notice}>
       <Button disabled={initializing} onClick={() => explicitEnrollment ? enroll() : void initialize()}>{explicitEnrollment ? 'Enroll this browser' : 'Retry secure device'}</Button>
       {(explicitEnrollment || revoked) && <details className={styles.enrollmentDetails}>

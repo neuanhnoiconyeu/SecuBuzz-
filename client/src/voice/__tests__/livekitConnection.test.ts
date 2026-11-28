@@ -158,8 +158,9 @@ test('a timed-out dynamic SDK load is cleaned up when it eventually resolves', a
 test('the configured factory refuses the current demo even if public readiness is enabled', async () => {
   const previousFlag = process.env.NEXT_PUBLIC_LIVEKIT_ENABLED;
   const previousUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL;
+  const previousRooms = process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED;
   try {
-    process.env.NEXT_PUBLIC_LIVEKIT_ENABLED = 'true'; process.env.NEXT_PUBLIC_LIVEKIT_URL = 'wss://media.example.invalid';
+    process.env.NEXT_PUBLIC_LIVEKIT_ENABLED = 'true'; process.env.NEXT_PUBLIC_LIVEKIT_URL = 'wss://media.example.invalid'; process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED = 'true';
     const service = createSessionLiveKitConnection(createDemoProfile(), 'demo');
     expect(service.getSnapshot().status).toBe('disabled');
     await expect(service.connect('lounge')).rejects.toMatchObject({ code: 'authentication_required' });
@@ -167,6 +168,7 @@ test('the configured factory refuses the current demo even if public readiness i
   } finally {
     if (previousFlag === undefined) delete process.env.NEXT_PUBLIC_LIVEKIT_ENABLED; else process.env.NEXT_PUBLIC_LIVEKIT_ENABLED = previousFlag;
     if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_LIVEKIT_URL; else process.env.NEXT_PUBLIC_LIVEKIT_URL = previousUrl;
+    if (previousRooms === undefined) delete process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED; else process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED = previousRooms;
   }
 });
 
@@ -212,8 +214,8 @@ test('slow cleanup of a failed connection cannot overwrite a newer successful co
 
 
 test('authenticated voice rooms use the session API for fresh CSRF without requiring a direct-call socket id', async () => {
-  const previousEnabled=process.env.NEXT_PUBLIC_LIVEKIT_ENABLED, previousUrl=process.env.NEXT_PUBLIC_LIVEKIT_URL;
-  process.env.NEXT_PUBLIC_LIVEKIT_ENABLED='true'; process.env.NEXT_PUBLIC_LIVEKIT_URL='wss://media.example.invalid';
+  const previousEnabled=process.env.NEXT_PUBLIC_LIVEKIT_ENABLED, previousUrl=process.env.NEXT_PUBLIC_LIVEKIT_URL, previousRooms=process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED;
+  process.env.NEXT_PUBLIC_LIVEKIT_ENABLED='true'; process.env.NEXT_PUBLIC_LIVEKIT_URL='wss://media.example.invalid'; process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED='true';
   const api={actor:user,request:jest.fn().mockResolvedValue({}),dispose:jest.fn()} as unknown as SessionApi;
   try {
     const service=createSessionLiveKitConnection(user,'api',undefined,'voice-room',undefined,{api,enabled:true});
@@ -223,5 +225,6 @@ test('authenticated voice rooms use the session API for fresh CSRF without requi
   } finally {
     if(previousEnabled===undefined)delete process.env.NEXT_PUBLIC_LIVEKIT_ENABLED;else process.env.NEXT_PUBLIC_LIVEKIT_ENABLED=previousEnabled;
     if(previousUrl===undefined)delete process.env.NEXT_PUBLIC_LIVEKIT_URL;else process.env.NEXT_PUBLIC_LIVEKIT_URL=previousUrl;
+    if(previousRooms===undefined)delete process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED;else process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED=previousRooms;
   }
 });

@@ -11,7 +11,7 @@ function authProxyRewrites(env = process.env) {
     (url.protocol === 'http:' && (env.NODE_ENV === 'production' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {
     throw new Error('AUTH_BACKEND_URL requires HTTPS, or loopback HTTP in development.');
   }
-  return ['csrf', 'register', 'login', 'me', 'logout'].map(operation => ({
+  return ['csrf', 'register', 'login', 'me', 'logout', 'forgot-password', 'reset-password'].map(operation => ({
     source: `${basePath}/${operation}`, destination: `${url.origin}/api/auth/${operation}`,
   }));
 }
@@ -55,4 +55,9 @@ function realtimeProxyRewrites(env = process.env) {
   // Engine.IO requires the trailing slash. An empty Next wildcard removes it.
   return [{ source: '/socket.io', destination: `${new URL(auth[0].destination).origin}/socket.io/` }];
 }
-module.exports = { authProxyRewrites, socialProxyRewrites, messagingProxyRewrites, groupsProxyRewrites, realtimeProxyRewrites };
+function aiProxyRewrites(env = process.env) {
+  const auth = authProxyRewrites(env); if (!auth.length) return [];
+  const origin = new URL(auth[0].destination).origin;
+  return ['/api/ai/consent', '/api/ai/requests'].map(source => ({ source, destination: `${origin}${source}` }));
+}
+module.exports = { authProxyRewrites, socialProxyRewrites, messagingProxyRewrites, groupsProxyRewrites, realtimeProxyRewrites, aiProxyRewrites };

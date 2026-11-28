@@ -17,6 +17,7 @@ const names = ['Alice', 'Bob', 'Charlie'];
 const usernames = names.map(name => `${name.toLowerCase()}_${suffix}`);
 const evidence = { startedAt: new Date().toISOString(), checks: [], runtimeErrors: 0, plaintextLeaks: 0, screenshots: [] };
 const children = [];
+const pages = [];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function check(name, condition) {
@@ -52,6 +53,9 @@ async function api(page, route, method = 'GET', body) {
 }
 function monitor(page) {
   page.on('pageerror', () => { evidence.runtimeErrors += 1; });
+  page.on('request', request => { const pathname = new URL(request.url()).pathname; if (pathname === '/api/keys/group-devices') (evidence.groupDeviceRequests ??= []).push({ method: request.method(), pathname }); });
+  page.on('requestfailed', request => { const pathname = new URL(request.url()).pathname; if (pathname.startsWith('/api/keys/')) (evidence.keyRequestFailures ??= []).push({ pathname, error: request.failure()?.errorText ?? null }); });
+  page.on('console', message => { if (message.type() === 'error') (evidence.consoleErrors ??= []).push(message.text().slice(0, 300)); });
   page.on('request', request => { const body = request.postData() || ''; if (body.includes(secretText) || body.includes(fileSecret)) evidence.plaintextLeaks += 1; });
   page.on('response', async response => {
     const pathname = new URL(response.url()).pathname;
@@ -148,6 +152,7 @@ async function send(page, text) {
     const alice = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
     const bob = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
     const charlie = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+    pages.push(alice, bob, charlie);
     for (const page of [alice, bob, charlie]) monitor(page);
 
     await register(alice, origin, 0); await enroll(alice);
@@ -335,7 +340,7 @@ async function send(page, text) {
     backend.kill('SIGTERM');
     await new Promise(resolve => backend.once('exit', resolve));
     backend = await startBackend();
-    await alice.reload();
+    await alice.reload({ waitUntil: 'domcontentloaded', timeout: 90000 });
     await alice.getByRole('button', { name: 'Chats', exact: true }).click();
     await select(alice, 'Bob');
     await expect(alice.getByRole('log').getByText(secretText, { exact: true })).toBeVisible({ timeout: 60000 });
@@ -355,6 +360,8 @@ async function send(page, text) {
     console.log('Evidence: ' + path.join(artifacts, 'submission-mvp-evidence.json'));
   } catch (error) {
     evidence.passed = false; evidence.failure = error instanceof Error ? error.message.slice(0, 300) : 'browser verification failed';
+    evidence.pageText = await Promise.all(pages.map(async page => (await page.locator('body').innerText().catch(() => '')).slice(-2500)));
+    evidence.alerts = await Promise.all(pages.map(async page => (await page.locator('[role="alert"]').allTextContents().catch(() => [])).slice(0, 8)));
     evidence.backendLog = backend?.diagnostics?.()?.slice(-4000);
     evidence.nextLog = next?.diagnostics?.()?.slice(-4000);
     fs.mkdirSync(artifacts, { recursive: true });

@@ -79,7 +79,7 @@ export function GroupChat({ secure, api, group, currentUserId, displayName, acti
       }
       setError(code === 'enrollment_required'
         ? 'Enroll this browser from a direct chat first. Group keys are certified by your secure device.'
-        : safeApiMessage(failure, 'Group messages could not be loaded.'));
+        : failure instanceof E2eeError ? failure.message : safeApiMessage(failure, 'Group messages could not be loaded.'));
     } finally {
       if (alive.current && sequence.current === version) setLoading(false);
     }
@@ -217,7 +217,7 @@ export function GroupChat({ secure, api, group, currentUserId, displayName, acti
         setError(cancelled ? 'Upload cancelled. Pending files were discarded; the message was not sent.'
           : code === 'stale_epoch' ? 'Group membership or device keys changed. Refresh and try again.'
             : code === 'recipient_missing' ? 'Waiting for every current member to enroll a secure device.'
-              : safeApiMessage(failure, 'The group message could not be sent.'));
+              : failure instanceof E2eeError ? failure.message : safeApiMessage(failure, 'The group message could not be sent.'));
         setStatus('');
         setUploadProgress('');
         // A still-stored pending envelope means the outcome is uncertain or retryable; expose an

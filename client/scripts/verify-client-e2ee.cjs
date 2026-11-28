@@ -33,13 +33,7 @@ async function login(page, origin, username, password) {
   await page.getByRole('button', { name: 'Sign In', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Your conversations', exact: true })).toBeVisible({ timeout: 60000 });
 }
 async function logout(page) {
-  const more = page.getByRole('button', { name: 'More', exact: true });
-  if (await more.isVisible().catch(() => false)) {
-    await more.click();
-    await page.getByRole('menuitem', { name: 'Sign Out', exact: true }).click();
-  } else {
-    await page.getByRole('button', { name: 'Sign Out', exact: true }).click();
-  }
+  await page.getByRole('button', { name: /^Sign out$/i }).first().click();
   // Wait for the authenticated logout lifecycle, rather than navigating away
   // while its CSRF/logout requests and resource disposal are still pending.
   await expect(page.getByLabel('Username or email')).toBeVisible({ timeout: 30000 });

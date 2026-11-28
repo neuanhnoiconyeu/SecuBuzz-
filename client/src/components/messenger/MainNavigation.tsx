@@ -158,7 +158,7 @@ export function MainNavigation({
             </button>
           );
         })}
-        <button
+        {mobile && <button
           ref={moreButtonRef}
           type="button"
           className={`messenger-navigation-item messenger-navigation-more ${secondaryActive ? 'is-active' : ''}`.trim()}
@@ -170,7 +170,7 @@ export function MainNavigation({
         >
           <MoreHorizontal size={19} aria-hidden="true" />
           <span>More</span>
-        </button>
+        </button>}
       </div>
 
       {moreOpen && mobile ? (

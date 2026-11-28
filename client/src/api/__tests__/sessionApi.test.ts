@@ -30,6 +30,20 @@ function setup(...responses: Response[]) {
   return { service, fetcher, api: service.createSessionApi(alice) };
 }
 
+test('group device directory routes use the authenticated session transport', async () => {
+  const get = setup(response(200, { user: alice }), response(200, { items: [] }), response(200, { user: alice }));
+  await expect(get.api.request('/api/keys/group-devices')).resolves.toEqual({ items: [] });
+  expect(get.fetcher.mock.calls.map(call => call[0])).toEqual(['/api/auth/me', '/api/keys/group-devices', '/api/auth/me']);
+  get.api.dispose();
+
+  const post = setup(response(200, { user: alice }), response(200, proof), response(201, { device: { ok: true } }), response(200, { user: alice }));
+  await expect(post.api.request('/api/keys/group-devices', { method: 'POST', body: { directDeviceKeyId: 'a' }, status: [200, 201] }))
+    .resolves.toEqual({ device: { ok: true } });
+  expect(post.fetcher.mock.calls[2]).toEqual(['/api/keys/group-devices',
+    expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ 'X-CSRF-Token': proof.csrfToken }) })]);
+  post.api.dispose();
+});
+
 test.each([
   ['/api/voice/rooms','GET'], ['/api/voice/rooms','POST'], ['/api/voice/token','POST'],
   ['/api/voice/rooms/room-12345678-1234-1234-1234-123456789abc','PATCH'],

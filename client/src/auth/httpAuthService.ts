@@ -260,7 +260,7 @@ export class HttpAuthService implements AuthService {
       const handshake = path === this.endpoints.csrf && (options.method ?? 'GET') === 'GET' && options.body === undefined;
       const social = /^\/api\/(?:users|friends|blocks)(?:[/?][A-Za-z0-9._~%/?=&:-]*)?$/.test(path);
       const groups = /^\/api\/groups(?:\/feature-status|\/invitations(?:\/[A-Za-z0-9._:-]+(?:\/(?:accept|decline))?)?|\/[A-Za-z0-9._:-]+(?:\/(?:members(?:\/[A-Za-z0-9._:-]+)?|leave|transfer|archive|invitations(?:\/[A-Za-z0-9._:-]+)?|messages(?:\/[A-Za-z0-9._:-]+(?:\/receipts)?)?|read-position|keys(?:\/epochs(?:\/[A-Za-z0-9_-]{22})?)?))?)?(?:\?[A-Za-z0-9._~%=&-]+)?$/.test(path);
-      const secure = /^\/api\/(?:keys\/devices(?:\/[A-Za-z0-9_-]{22}\/revoke)?|conversations(?:\/dm|\/[A-Za-z0-9._:-]+(?:\/(?:messages|pins|reactions|preferences|keys(?:\/epochs(?:\/[A-Za-z0-9_-]{22})?)?))?)?|messages\/[A-Za-z0-9-]+(?:\/(?:read|pin|reaction))?)(?:\?[A-Za-z0-9._~%=&-]+)?$/.test(path);
+      const secure = /^\/api\/(?:keys\/(?:devices(?:\/[A-Za-z0-9_-]{22}\/revoke)?|group-devices)|conversations(?:\/dm|\/[A-Za-z0-9._:-]+(?:\/(?:messages|pins|reactions|preferences|keys(?:\/epochs(?:\/[A-Za-z0-9_-]{22})?)?))?)?|messages\/[A-Za-z0-9-]+(?:\/(?:read|pin|reaction))?)(?:\?[A-Za-z0-9._~%=&-]+)?$/.test(path);
       const attachmentJson=(path==='/api/attachments/limits'&&(options.method??'GET')==='GET')||
         (/^\/api\/attachments\/mine(?:\?[A-Za-z0-9._~%=&-]+)?$/.test(path)&&(options.method??'GET')==='GET')||
         (/^\/api\/attachments\/[0-9a-f-]{36}$/.test(path)&&options.method==='DELETE')||

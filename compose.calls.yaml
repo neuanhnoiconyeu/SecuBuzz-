@@ -4,6 +4,9 @@
 services:
   backend:
     env_file: ./docker/secrets/livekit/backend.env
+    environment:
+      # Direct-call activation must not enable the community Voice Room catalog/token path.
+      VOICE_ROOMS_ENABLED: "false"
     ports:
       - "127.0.0.1:7880:7880"
       - "127.0.0.1:7881:7881"
@@ -12,6 +15,7 @@ services:
     environment:
       NEXT_PUBLIC_DIRECT_CALLS_ENABLED: "true"
       NEXT_PUBLIC_LIVEKIT_ENABLED: "true"
+      NEXT_PUBLIC_VOICE_ROOMS_ENABLED: "false"
       NEXT_PUBLIC_LIVEKIT_URL: ws://localhost:7880
   livekit:
     image: livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20

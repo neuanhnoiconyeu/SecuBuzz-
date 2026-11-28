@@ -29,12 +29,14 @@ function DemoWorkspace({ user }: { user: AuthUser }) {
 function ApiWorkspace({ user }: { user: AuthUser }) {
   const auth = useAuth();
   const [voiceOpen, setVoiceOpen] = useState(false);
+  // Community voice rooms have an independent activation gate. Direct calls do not enable them.
+  const voiceRoomsEnabled = process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED === 'true';
   if (developmentCallingEnabled()) return <DevelopmentCallingTestView user={user} />;
   // Keep the DATA session and drafts mounted while browsing the separate media workspace.
   // The legacy calling socket must not replace DATA's authenticated v2 messaging transport.
   return <>
-    <RealMessengerWorkspace active={!voiceOpen} onOpenVoiceRooms={() => setVoiceOpen(true)} />
-    {voiceOpen && <ApiRealtimeConnection user={user} enableDirectCalls={false}><VoiceRoomsWorkspace user={user}
+    <RealMessengerWorkspace active={!voiceOpen} {...(voiceRoomsEnabled ? { onOpenVoiceRooms: () => setVoiceOpen(true) } : {})} />
+    {voiceRoomsEnabled && voiceOpen && <ApiRealtimeConnection user={user} enableDirectCalls={false}><VoiceRoomsWorkspace user={user}
       onClose={() => setVoiceOpen(false)} onLogout={auth.logout}
       isLoggingOut={auth.pending === 'logout'} logoutError={auth.error?.message ?? null} /></ApiRealtimeConnection>}
   </>;

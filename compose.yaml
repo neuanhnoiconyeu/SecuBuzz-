@@ -20,8 +20,28 @@ services:
       AUTH_ALLOWED_ORIGINS: http://localhost:3001
       AUTH_SESSION_TTL_SECONDS: "28800"
       AUTH_TRUST_PROXY_IPS: ""
+      # Confirmed Free Tier quota is staged while the remote feature remains off.
+      AI_REMOTE_ENABLED: "false"
+      AI_PROVIDER: gemini
+      GEMINI_MODEL: gemini-3.5-flash-lite
+      AI_ALLOWED_ORIGINS: http://localhost:3001
+      AI_PROJECT_RPM: "15"
+      AI_PROJECT_TPM: "250000"
+      AI_PROJECT_RPD: "500"
+      AI_USER_RPM: "3"
+      AI_USER_RPD: "25"
+      AI_MAX_CONCURRENT: "2"
+      AI_MAX_INPUT_CHARS: "8000"
+      AI_MAX_OUTPUT_TOKENS: "2048"
+      AI_TIMEOUT_MS: "12000"
       # Reserved path only: no DB-6 API or feature gate is activated.
       ATTACHMENT_STORAGE_DIR: /var/lib/secubuzz/attachments
+      # Owner-approved restricted MVP activation: Group Management only.
+      GROUPS_API_ENABLED: "true"
+      GROUP_MESSAGING_ENABLED: "false"
+      GROUP_MAX_MEMBERS: "50"
+      GROUP_MAX_PENDING_INVITATIONS_PER_GROUP: "20"
+      GROUP_MAX_PENDING_INVITATIONS_PER_INVITEE: "10"
     ports:
       # This service owns the shared namespace; Next listens on its port 3001.
       - "127.0.0.1:3001:3001"
@@ -117,11 +137,13 @@ networks:
     driver: bridge
 
 volumes:
-  # The pre-existing `secubuzz-_sqlite-data` volume carries an incompatible
-  # pre-reconciliation ledger (0008-groups.sql) and must not be mounted under
-  # the current 16-migration code. It is preserved untouched for owner review.
-  # These explicit v16 names create a fresh, consistent pair on first start.
+  # The legacy `secubuzz-_sqlite-data` volume carries an incompatible
+  # pre-reconciliation ledger (0008-groups.sql) and remains preserved untouched.
+  # The v16 pair is also preserved untouched for rollback/owner review.
+  # The v19 pair is the cold-backup/rollback baseline and remains preserved untouched.
+  # These explicit v20 names carry the restored authoritative copy after the
+  # forward-only 0020 migration; do not delete or reuse the v19 volumes.
   sqlite-data:
-    name: secubuzz-afterlife-sqlite-v16
+    name: secubuzz-afterlife-sqlite-v20
   private-storage:
-    name: secubuzz-afterlife-private-storage-v16
+    name: secubuzz-afterlife-private-storage-v20

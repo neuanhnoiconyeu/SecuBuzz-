@@ -166,7 +166,7 @@ export class LiveKitConnectionService {
     const open = async () => {
       const details = await this.#token(roomId, abort.signal);
       if (!current()) throw new LiveKitConnectionError('cancelled');
-      const room = this.#options.createRoom ? await this.#options.createRoom() : await createSdkRoom();
+      const room = this.#options.createRoom ? await this.#options.createRoom() : await createSdkRoom(this.#options.purpose === 'direct-call');
       if (!current()) { await room.disconnect(true); throw new LiveKitConnectionError('cancelled'); }
       this.#room = room;
       this.#participantIds = details.peerIdentity ? new Set([details.participantIdentity, details.peerIdentity]) : null;
@@ -210,8 +210,8 @@ export class LiveKitConnectionService {
   }
 }
 
-async function createSdkRoom(): Promise<LiveKitRoomPort> {
-  const sdk = new (await import('livekit-client')).Room({ adaptiveStream: true, dynacast: true,
+async function createSdkRoom(directCall = false): Promise<LiveKitRoomPort> {
+  const sdk = new (await import('livekit-client')).Room({ adaptiveStream: !directCall, dynacast: !directCall,
     publishDefaults: { stopMicTrackOnMute: true } });
   return { media: sdk, get state() { return sdk.state; },
     connect: (url, token) => sdk.connect(url, token), disconnect: (stopTracks) => sdk.disconnect(stopTracks),
@@ -220,8 +220,10 @@ async function createSdkRoom(): Promise<LiveKitRoomPort> {
 
 /** Uses the existing cookie-session identity and CSRF bootstrap; never falls back to demo. */
 export function createSessionLiveKitConnection(user: AuthUser | null, authMode: AuthService['mode'], onAuthenticationRequired?: () => void, purpose: 'voice-room' | 'direct-call' = 'voice-room', getConnectionId?: () => string | null,secure?:{api:SessionApi;enabled:boolean}) {
-  const enabled = purpose === 'direct-call' ? process.env.NEXT_PUBLIC_DIRECT_CALLS_ENABLED ?? process.env.NEXT_PUBLIC_LIVEKIT_ENABLED : process.env.NEXT_PUBLIC_LIVEKIT_ENABLED;
-  return new LiveKitConnectionService({ user, authMode, enabled: enabled === 'true'&&secure?.enabled!==false,
+  const enabled = purpose === 'direct-call'
+    ? (process.env.NEXT_PUBLIC_DIRECT_CALLS_ENABLED ?? process.env.NEXT_PUBLIC_LIVEKIT_ENABLED) === 'true'
+    : process.env.NEXT_PUBLIC_LIVEKIT_ENABLED === 'true' && process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED === 'true';
+  return new LiveKitConnectionService({ user, authMode, enabled: enabled && secure?.enabled!==false,
     purpose,
     ...(getConnectionId ? { getConnectionId } : {}),
     ...(secure?{requestToken:(id:string,connectionId:string,signal:AbortSignal)=>secure.api.request(purpose==='direct-call'?LIVEKIT_CALL_TOKEN_PATH:LIVEKIT_TOKEN_PATH,{method:'POST',body:purpose==='direct-call'?{callId:id,connectionId}:{roomId:id},signal})}:{}),
