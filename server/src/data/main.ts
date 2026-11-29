@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   const { describeStartFailure: describe } = requireData('./server/start.js') as { describeStartFailure?: DescribeStartFailure };
   if (typeof describe === 'function') describeStartFailure = describe;
   const data = await startServer();
-  const bridge = attachRealtimeToData(data.server, data, { logger });
+  const bridge = attachRealtimeToData(data.server, data, { logger, voiceRoomsEnabled: process.env.VOICE_ROOMS_ENABLED === 'true' });
   const address = data.server.address();
   logger.log('info', 'realtime.data.listening', {
     port: typeof address === 'object' && address !== null ? address.port : null,

@@ -9,8 +9,9 @@ import {
   AlertTriangle, ArrowDown, Check, Edit2, Forward, LockKeyhole, MoreHorizontal,
   Pin, Plus, Reply, SmilePlus, Sparkles, Trash2, X,
 } from 'lucide-react';
-import { BrandLogo } from '@/components/branding';
+
 import { Badge, Button, Surface } from '@/components/ui';
+import { AfterlifeTooltip } from '@/components/afterlife/AfterlifeTooltip';
 import type { ChatMessage, TransportMode } from '@/messaging/messageModel';
 import type { DirectCallSummary } from '@/calls/directCallHistory';
 import { CallEventBubble } from '@/components/calls/CallEventBubble';
@@ -417,7 +418,7 @@ export function MessageList({
           <div className="chat-empty-state">
             <div className="chat-empty-atmosphere" aria-hidden="true" />
             <div className="chat-empty-brand-stage">
-              <BrandLogo variant="full" size="lg" className="chat-empty-logo" />
+              <span className="al3-empty-mascot chat-empty-logo" aria-hidden="true" />
             </div>
             <h2 className="display-heading display-heading--empty">{emptyState?.title ?? 'No messages yet'}</h2>
             <p>{emptyState?.description ?? (transportMode === 'local-demo'
@@ -596,10 +597,10 @@ export function MessageList({
                           <div className="msg-toolbar" data-popover data-open={isPickerOpen || isMenuOpen}>
                             {canReact && (
                               <div style={{ position: 'relative' }}>
+                                <AfterlifeTooltip label="React to message" placement="top">
                                 <button
                                   type="button"
                                   className="msg-icon-btn"
-                                  title="React"
                                   aria-label="React to message"
                                   disabled={reactionBusy || reacting}
                                   aria-haspopup={isPickerOpen && pickerExpanded ? 'dialog' : 'menu'}
@@ -614,6 +615,7 @@ export function MessageList({
                                 >
                                   <SmilePlus size={16} aria-hidden="true" />
                                 </button>
+                                </AfterlifeTooltip>
 
                                 {isPickerOpen && (
                                   <div id={`${popoverId}-${message.id}-reactions`} ref={popoverRef} onKeyDown={handlePopoverKeyDown} className={`rx-popover ${pickerExpanded ? 'emoji-picker-panel' : 'rx-bar'}`} role={pickerExpanded ? 'dialog' : 'menu'} aria-label="Choose a reaction">
@@ -631,7 +633,6 @@ export function MessageList({
                                             aria-checked={myReactions.has(emoji)}
                                             aria-label={`React ${emoji}`}
                                             onClick={() => react(message.id, emoji)}
-                                            title={`React with ${emojiName(emoji)} ${emoji}`}
                                           >
                                             {emoji}
                                           </button>
@@ -640,7 +641,6 @@ export function MessageList({
                                           type="button"
                                           className="rx-more-btn"
                                           role="menuitem"
-                                          title="More reactions"
                                           aria-label="More reactions"
                                           onClick={() => setPickerExpanded(true)}
                                         >
@@ -654,17 +654,19 @@ export function MessageList({
                             )}
 
                             {onReplyMessage && accepted && (
-                              <button type="button" className="msg-icon-btn" title="Reply" aria-label="Reply" onClick={() => onReplyMessage(message)}>
-                                <Reply size={16} aria-hidden="true" />
-                              </button>
+                              <AfterlifeTooltip label="Reply" placement="top">
+                                <button type="button" className="msg-icon-btn" aria-label="Reply" onClick={() => onReplyMessage(message)}>
+                                  <Reply size={16} aria-hidden="true" />
+                                </button>
+                              </AfterlifeTooltip>
                             )}
 
                             {canShowMenu && (
                               <div style={{ position: 'relative' }}>
+                                <AfterlifeTooltip label="Message actions" placement="top">
                                 <button
                                   type="button"
                                   className="msg-icon-btn"
-                                  title="More"
                                   aria-label="More actions"
                                   aria-haspopup="menu"
                                   aria-expanded={isMenuOpen}
@@ -678,6 +680,7 @@ export function MessageList({
                                 >
                                   <MoreHorizontal size={16} aria-hidden="true" />
                                 </button>
+                                </AfterlifeTooltip>
 
                                 {isMenuOpen && (
                                   <div id={`${popoverId}-${message.id}-actions`} ref={popoverRef} onKeyDown={handlePopoverKeyDown} className="rx-popover msg-menu" role="menu" aria-label="Message actions">

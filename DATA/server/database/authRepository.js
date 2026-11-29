@@ -81,6 +81,39 @@ function createAuthRepository(db) {
                 }
             });
         },
+        // Password recovery: only a SHA-256 digest is persisted. A new request invalidates older
+        // active tokens for the same account, so at most one link is live and growth stays bounded.
+        issueResetToken({resetId,userId,tokenHash,now,expiresAt,retentionMs}) {
+            return repositories.transaction(()=>{
+                db.prepare('DELETE FROM PasswordResetTokens WHERE expires_at_ms<=? OR consumed_at_ms<=? OR invalidated_at_ms<=?')
+                    .run(now,now-retentionMs,now-retentionMs);
+                db.prepare(`UPDATE PasswordResetTokens SET invalidated_at_ms=?
+                    WHERE user_id=? AND consumed_at_ms IS NULL AND invalidated_at_ms IS NULL`).run(now,userId);
+                db.prepare(`INSERT INTO PasswordResetTokens(reset_id,user_id,token_hash,issued_at_ms,expires_at_ms)
+                    VALUES(?,?,?,?,?)`).run(resetId,userId,tokenHash,now,expiresAt);
+            });
+        },
+        // Atomic single-use consumption plus the password update. The schema trigger bumps
+        // auth_version and revokes every session of the account when password_hash changes.
+        consumeResetToken({tokenHash,passwordHash,now}) {
+            return repositories.transaction(()=>{
+                const row=get(`SELECT * FROM PasswordResetTokens WHERE token_hash=? AND consumed_at_ms IS NULL
+                    AND invalidated_at_ms IS NULL AND expires_at_ms>?`,tokenHash,now);
+                if (!row) return null;
+                const consumed=db.prepare(`UPDATE PasswordResetTokens SET consumed_at_ms=?
+                    WHERE reset_id=? AND consumed_at_ms IS NULL AND invalidated_at_ms IS NULL AND expires_at_ms>?`)
+                    .run(now,row.reset_id,now);
+                if (consumed.changes!==1) return null;
+                const updated=db.prepare("UPDATE AccountCredentials SET password_hash=? WHERE user_id=? AND status='active'")
+                    .run(passwordHash,row.user_id);
+                if (updated.changes!==1) throw new RepositoryError('CREDENTIALS');
+                db.prepare(`UPDATE PasswordResetTokens SET invalidated_at_ms=?
+                    WHERE user_id=? AND reset_id<>? AND consumed_at_ms IS NULL AND invalidated_at_ms IS NULL`)
+                    .run(now,row.user_id,row.reset_id);
+                repositories.audit.insert({actor_user_id:row.user_id,event_type:'auth.password_reset',source:'auth',metadata:{outcome:'reset'}});
+                return row.user_id;
+            });
+        },
         disableAccount(id) { return db.prepare("UPDATE AccountCredentials SET status='disabled' WHERE user_id=?").run(id).changes; },
         cleanup(now,retentionMs=604800000) {
             return repositories.transaction(()=>({
@@ -93,3 +126,4 @@ function createAuthRepository(db) {
     return repository;
 }
 module.exports={ createAuthRepository };
+

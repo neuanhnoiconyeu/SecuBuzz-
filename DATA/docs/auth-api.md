@@ -44,3 +44,19 @@ DB-3 now mounts the authorized profile/search/friends/block routes described in 
 6. POST logout, clear local identity after confirmed 204, then bootstrap again before a later login/register. After expiry, a new guest bootstrap is required for a safe logout retry.
 
 The proof is not the bearer token and cannot authenticate `/me`. Keep proofs in memory or inject a fresh meta token for the correct session. Never use a public environment variable, localStorage or a hard-coded token. No credentialed CORS headers are emitted; the app and API must be routed under one origin. Missing mutation Origin is rejected, even with a valid proof. Same-origin GET bootstrap can use browser Fetch Metadata/Referer/allowlisted target Host when Origin is absent.
+
+## Password recovery (Phase G)
+
+- `POST /api/auth/forgot-password` `{ "email": "..." }` — unauthenticated, requires the pre-auth CSRF
+  proof and an allowed Origin. Always returns `200 {"status":"accepted"}`; account existence, delivery
+  outcome and provider timing are not exposed.
+- `POST /api/auth/reset-password` `{ "token": "...", "password": "..." }` — unauthenticated, CSRF proof
+  and Origin required. The token is a 256-bit single-use value (stored only as a SHA-256 digest); a
+  successful reset updates the Argon2id hash, consumes the token, invalidates other outstanding tokens
+  and revokes every session for the account. Invalid/expired/consumed tokens return `400`
+  `INVALID_RESET_TOKEN`; a password shorter than 8 characters returns `400` with `fields: ["password"]`.
+- The minimum password length is **8 code points** (owner-approved Phase G; maximum remains 1024 UTF-8
+  bytes, no composition rules, no trimming/normalization/truncation, Argon2id unchanged). Password-only
+  authentication normally recommends a longer minimum; this is an explicit owner trade-off.
+- Session revocation, not email recovery, is the security boundary: account recovery never grants E2EE
+  device keys or historical plaintext.

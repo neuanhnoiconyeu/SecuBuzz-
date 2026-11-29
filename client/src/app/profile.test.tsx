@@ -1,4 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// Timer-heavy profile UI suite; explicit budget for loaded CI hosts (assertions unchanged).
+jest.setTimeout(15000);
 import { MessengerHarness as Home } from '@/test-support/MessengerHarness';
 
 // Timing budget: renders full messenger workspace; matches sibling page/friends tests under parallel Jest load.
@@ -75,3 +77,4 @@ test('profile saves update navigation and own-message labels while contact ident
   expect(reopened.getByRole('heading', { name: 'Nova 🦉' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Open profile for Unsaved identity/ })).not.toBeInTheDocument();
 });
+

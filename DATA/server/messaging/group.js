@@ -5,16 +5,23 @@ const { createSqliteRateLimiter } = require('../auth/rateLimiter');
 const { AuthError } = require('../auth/errors');
 const { createRepositories } = require('../database/repositories');
 const { createGroupRepository } = require('../database/groupRepository');
+const { createGroupKeyRepository } = require('../e2ee/groupRepository');
+const { createSqliteGroupKeyDirectory } = require('../e2ee/groupDirectory');
+const { protocol } = require('../e2ee/protocol');
 const { permittedRanges } = require('../groups/policy');
 const groupValidation = require('../groups/validation');
 const v = require('./validation');
 
 // Group projections share the wire shape of direct messages without changing
 // the direct-message service contract or its exports.
-function project(row) {
+function project(row, proof) {
+    const v3 = row.envelope_version === 2 && proof;
     return {storageId:row.message_id,id:row.client_id,conversationId:row.conversation_id,senderId:row.sender_id,senderName:row.sender_name,
-        timestamp:row.client_timestamp,type:'text',encryption:row.deleted_at===null?{version:row.envelope_version,algorithm:row.algorithm,encoding:row.encoding,
-            ...(row.envelope_version===2?{keyId:row.key_id}:{}),iv:row.iv,ciphertext:row.ciphertext}:null,
+        timestamp:row.client_timestamp,type:'text',encryption:row.deleted_at===null?(v3
+            ?{version:3,algorithm:row.algorithm,encoding:row.encoding,keyId:proof.keyId,membershipRevision:proof.membershipRevision,
+                deviceSetDigest:proof.deviceSetDigest,senderGroupDeviceKeyId:proof.senderGroupDeviceKeyId,iv:row.iv,ciphertext:row.ciphertext,signature:proof.signature}
+            :{version:row.envelope_version,algorithm:row.algorithm,encoding:row.encoding,
+                ...(row.envelope_version===2?{keyId:row.key_id}:{}),iv:row.iv,ciphertext:row.ciphertext}):null,
         storedAt:row.created_at,updatedAt:row.updated_at,sequence:row.message_seq,revision:row.revision,state:row.deleted_at===null?'active':'deleted',deletedAt:row.deleted_at};
 }
 
@@ -23,7 +30,7 @@ const forbidden = fields => { throw new AuthError('FORBIDDEN', 403, fields); };
 const conflict = code => { throw new AuthError(code || 'CONFLICT', 409); };
 const featureUnavailable = () => { throw new AuthError('FEATURE_UNAVAILABLE', 503); };
 
-function createGroupMessageService({ db, auth, groups, groupRecipientKeyVerifier = null, verifierTimeoutMs = 2000,
+function createGroupMessageService({ db, auth, groups, attachments = null, groupRecipientKeyVerifier = null, verifierTimeoutMs = 2000,
     limiter = createSqliteRateLimiter(db) } = {}) {
     if (!db || !auth || !groups || typeof groups.groupRead !== 'function' || typeof groups.groupWrite !== 'function') {
         throw new TypeError('createGroupMessageService needs db, auth and the group service.');
@@ -35,6 +42,10 @@ function createGroupMessageService({ db, auth, groups, groupRecipientKeyVerifier
 
     const repositories = createRepositories(db);
     const groupRepository = createGroupRepository(db);
+    const keyRepository = createGroupKeyRepository(db);
+    // Synchronous snapshot reader shared with the production verifier; used for the in-transaction
+    // recheck. It requires an open transaction, which `groups.groupWrite` supplies.
+    const groupDirectory = createSqliteGroupKeyDirectory(db);
     const messages = repositories.messages;
     let pendingVerifiers = 0;
 
@@ -125,42 +136,87 @@ function createGroupMessageService({ db, auth, groups, groupRecipientKeyVerifier
             assertEnabled();
             const preparation = groups.groupWrite(context, proof, (actor, at) => {
                 // The session actor comes from the authenticated group boundary; validation precedes membership lookup.
-                const envelope = v.envelope(input, { userId: actor }, id);
-                const fingerprint = v.fingerprint(envelope);
+                // Legacy version-1 parsing is kept here only so the synthetic suites and a disabled or
+                // test-only verifier produce their documented refusals; production v1 is refused below
+                // after verifier readiness, before any write.
+                const envelope = v.groupEnvelope(input, { userId: actor }, id, { legacy: true });
+                const fingerprint = v.groupFingerprint(envelope);
                 const visible = groups.visibleGroup(actor, id);
                 if (visible.group.archived_at !== null && visible.group.archived_at !== undefined) conflict();
                 const recipients = groupRepository.activeMemberIds(id).filter(userId => userId !== actor);
+                const membershipRevision = envelope.encryption.version === 3
+                    ? envelope.encryption.membershipRevision : visible.group.membership_revision;
                 return { actor: Object.freeze({ userId: actor, sessionId: context.sessionId,
                     displayName: auth.repository.byId(context.sessionId).display_name }), envelope, fingerprint,
-                    groupId: id, membershipRevision: visible.group.membership_revision, recipientIds: recipients,
+                    groupId: id, membershipRevision, recipientIds: recipients,
                     policy: visible.group.history_policy };
             });
 
-            // Version 2 needs group key material that OD-19 has not selected. It is never passed to a default verifier.
-            if (preparation.envelope.encryption.version === 2) throw new AuthError('RECIPIENT_KEYS_UNAVAILABLE', 503);
+            // Version 2 is the direct-message envelope and is never accepted for a group. Version 3 is
+            // the authenticated group wire format; version 1 exists only outside production for the
+            // synthetic membership/pagination suites and is refused when production is true.
+            assertVerifierAvailable();
+            if (preparation.envelope.encryption.version !== 3 && auth.config.production === true) {
+                throw new AuthError('VALIDATION_ERROR', 400);
+            }
             await verify(preparation);
 
             return groups.groupWrite(context, proof, (actor, at) => {
                 const visible = groups.visibleGroup(actor, id);
                 if (visible.group.archived_at !== null && visible.group.archived_at !== undefined) conflict();
+                const v3 = preparation.envelope.encryption.version === 3;
                 const existing = messages.findAuthenticatedClient(id, preparation.envelope.id);
                 if (existing) {
                     if (existing.sender_id !== actor || existing.fingerprint !== preparation.fingerprint) conflict('IDEMPOTENCY_CONFLICT');
-                    return { outcome: 'duplicate', message: project(existing) };
+                    const proof = v3 ? keyRepository.groupProof(id, existing.message_id) : null;
+                    if (v3 && (!proof || proof.keyId !== preparation.envelope.encryption.keyId ||
+                        proof.membershipRevision !== preparation.envelope.encryption.membershipRevision ||
+                        proof.deviceSetDigest !== preparation.envelope.encryption.deviceSetDigest ||
+                        proof.senderGroupDeviceKeyId !== preparation.envelope.encryption.senderGroupDeviceKeyId ||
+                        proof.signature !== preparation.envelope.encryption.signature)) conflict('IDEMPOTENCY_CONFLICT');
+                    return { outcome: 'duplicate', message: project(existing, proof) };
                 }
                 if (visible.group.membership_revision !== preparation.membershipRevision) conflict('STALE_STATE');
+                // Authoritative in-transaction revalidation (MVP-SR-002). The async verifier ran before
+                // this BEGIN IMMEDIATE transaction; re-read the current membership, membership revision,
+                // active certified device set and current epoch and re-run the pure group decision with a
+                // synchronous check. A revocation or epoch replacement committed during the async
+                // verification window is therefore caught before any write. No async work happens here.
+                if (v3) {
+                    if (!protocol) throw new AuthError('RECIPIENT_KEYS_UNAVAILABLE', 503);
+                    const state = groupDirectory.read(id, preparation.envelope.encryption.keyId);
+                    if (!state || !protocol.verifyGroupMessageSync(preparation.envelope, Object.freeze({
+                        actorUserId: actor, conversationId: id,
+                        recipientIds: state.participantIds.filter(userId => userId !== actor),
+                        membershipRevision: state.membershipRevision, fingerprint: preparation.fingerprint,
+                    }), state)) conflict('STALE_STATE');
+                }
+                // A committed group message may carry an encrypted attachment batch. The storage
+                // tag is 2 for the v3 group wire format, as for direct v2.
+                attachments?.checkMessage(id, preparation.envelope.id, actor, v3 ? 2 : 1);
                 if (auth.repository.byId(context.sessionId).display_name !== preparation.envelope.senderName) forbidden(['senderName']);
                 const highWater = messages.highWater(id);
                 if (highWater >= Number.MAX_SAFE_INTEGER) throw new AuthError('SERVICE_UNAVAILABLE', 503);
                 const row = messages.insertAuthenticated({ message_id: randomUUID(), conversation_id: id, sender_id: actor,
                     receiver_id: null, ciphertext: preparation.envelope.encryption.ciphertext, iv: preparation.envelope.encryption.iv,
-                    envelope_version: preparation.envelope.encryption.version, encoding: 'base64',
+                    // envelope_version 2 is the storage tag for the AES-256-GCM ciphertext; the
+                    // authenticated wire format is projected as version 3 from GroupMessageProofs.
+                    envelope_version: v3 ? 2 : 1, encoding: 'base64',
                     sender_name: preparation.envelope.senderName, client_timestamp: preparation.envelope.timestamp,
                     message_type: 'text', fingerprint: preparation.fingerprint, client_id: preparation.envelope.id,
-                    message_seq: highWater + 1, created_at: at });
+                    message_seq: highWater + 1, created_at: at, ...(v3 ? { key_id: preparation.envelope.encryption.keyId } : {}) });
+                attachments?.attachMessage(id, preparation.envelope.id, actor, row.message_id);
+                if (v3) {
+                    keyRepository.insertGroupProof({ conversationId: id, messageId: row.message_id,
+                        keyId: preparation.envelope.encryption.keyId,
+                        membershipRevision: preparation.envelope.encryption.membershipRevision,
+                        deviceSetDigest: preparation.envelope.encryption.deviceSetDigest,
+                        senderGroupDeviceKeyId: preparation.envelope.encryption.senderGroupDeviceKeyId,
+                        signature: preparation.envelope.encryption.signature, createdAt: at });
+                }
                 groupRepository.touchConversation(id, at);
                 audit(actor, 'stored', id, at);
-                return { outcome: 'created', message: project(row) };
+                return { outcome: 'created', message: project(row, v3 ? keyRepository.groupProof(id, row.message_id) : null) };
             });
         },
 
@@ -172,7 +228,7 @@ function createGroupMessageService({ db, auth, groups, groupRecipientKeyVerifier
                 const highWater = page.highWater ?? messages.highWater(id);
                 const rows = groupRepository.historyPage(id, actor, { policy: visible.group.history_policy,
                     limit: page.limit, highWater, before: page.before });
-                const items = rows.slice(0, page.limit).map(project);
+                const items = rows.slice(0, page.limit).map(row => project(row, keyRepository.groupProof(id, row.message_id)));
                 const nextCursor = rows.length > page.limit ? Buffer.from(JSON.stringify({ v: 1, context: page.context, highWater,
                     before: items.at(-1).sequence })).toString('base64url') : null;
                 return { items, nextCursor };
@@ -184,7 +240,7 @@ function createGroupMessageService({ db, auth, groups, groupRecipientKeyVerifier
             return authorize(context, id, (actor, visible) => {
                 v.conversationId(id); v.identifier(messageId);
                 const row = groupRepository.getPermittedMessage(id, actor, visible.group.history_policy, messageId);
-                return row ? { message: project(row) } : notFound();
+                return row ? { message: project(row, keyRepository.groupProof(id, row.message_id)) } : notFound();
             });
         },
 
@@ -200,7 +256,7 @@ function createGroupMessageService({ db, auth, groups, groupRecipientKeyVerifier
                     messages.tombstone(messageId, at);
                     audit(actor, 'deleted', id, at);
                 }
-                return { message: project(messages.getAuthenticated(messageId)) };
+                return { message: project(messages.getAuthenticated(messageId), keyRepository.groupProof(id, messageId)) };
             });
         },
 
@@ -256,6 +312,32 @@ function createGroupMessageService({ db, auth, groups, groupRecipientKeyVerifier
             });
         },
 
+        // Realtime authority adapters. Each call runs through the Group_Service read transaction
+        // and returns only what the socket bridge needs; no message or key material is exposed.
+        realtimeConversationIds(context) {
+            return groups.groupRead(context, actor => groupRepository.realtimeGroupIds(actor));
+        },
+        realtimeAuthorize(context, id, groupDeviceKeyId) {
+            return groups.groupRead(context, actor => {
+                groups.visibleGroup(actor, id);
+                // Group delivery requires a verified, currently active group device on the socket.
+                // A missing device claim fails closed rather than falling back to user-only access.
+                if (typeof groupDeviceKeyId !== 'string') return false;
+                return keyRepository.deviceActive(groupDeviceKeyId, actor);
+            });
+        },
+        realtimeDeviceActive(context, groupDeviceKeyId) {
+            if (typeof groupDeviceKeyId !== 'string') return false;
+            return groups.groupRead(context, actor => keyRepository.deviceActive(groupDeviceKeyId, actor));
+        },
+        isGroupConversation(context, id) {
+            try {
+                return groups.groupRead(context, actor => {
+                    try { groups.visibleGroup(actor, id); return true; } catch { return false; }
+                });
+            } catch { return false; }
+        },
+
         bindStore(context, proof) {
             const bound = Object.freeze({ userId: context.userId, sessionId: context.sessionId });
             const csrf = Object.freeze({ ...proof });
@@ -263,7 +345,8 @@ function createGroupMessageService({ db, auth, groups, groupRecipientKeyVerifier
                 async storeMessage(request) {
                     if (!request || Reflect.ownKeys(request).sort().join(',') !== 'envelope,fingerprint,receivedAt'
                         || !(request.receivedAt instanceof Date) || !Number.isFinite(request.receivedAt.getTime())
-                        || request.fingerprint !== v.fingerprint(v.envelope(request.envelope, bound, request.envelope?.conversationId))) {
+                        || request.fingerprint !== v.groupFingerprint(v.groupEnvelope(request.envelope, bound,
+                            request.envelope?.conversationId, { legacy: auth.config.production !== true }))) {
                         throw new AuthError('VALIDATION_ERROR', 400);
                     }
                     const result = await service.submit(bound, csrf, request.envelope.conversationId, request.envelope);

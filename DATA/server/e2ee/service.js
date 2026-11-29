@@ -1,6 +1,7 @@
 const {createHash}=require('node:crypto');
 const {protocol}=require('./protocol');
 const {createKeyRepository}=require('./repository');
+const {createGroupKeyRepository}=require('./groupRepository');
 const {createSqliteKeyDirectory}=require('./directory');
 const {createSqliteRateLimiter}=require('../auth/rateLimiter');
 const {AuthError}=require('../auth/errors');
@@ -14,8 +15,14 @@ const errors={invalid_registration:['VALIDATION_ERROR',400],invalid_publication:
     creator_device_unknown:['RECIPIENT_KEYS_CHANGED',409],key_id_conflict:['RECIPIENT_KEYS_CHANGED',409],recipient_without_devices:['RECIPIENT_KEYS_UNAVAILABLE',409],
     not_participant:['NOT_FOUND',404],unsupported_conversation:['NOT_FOUND',404],not_found:['NOT_FOUND',404]};
 function refuse(reason){const error=new AuthError(...(errors[reason]??['KEY_CONFLICT',409]));error.protocolReason=reason;throw error;}
+const groupErrors={invalid_registration:['VALIDATION_ERROR',400],stale_registration:['KEY_PROOF_INVALID',400],
+    certification_invalid:['KEY_PROOF_INVALID',400],stale_key_version:['KEY_PROOF_INVALID',400],
+    device_unknown:['RECIPIENT_KEYS_CHANGED',409],device_owned_by_another_user:['RECIPIENT_KEYS_CHANGED',409],
+    device_revoked:['RECIPIENT_KEYS_CHANGED',409],key_revoked:['RECIPIENT_KEYS_CHANGED',409],
+    key_in_use:['KEY_CONFLICT',409],device_limit:['DEVICE_LIMIT',409]};
+function refuseGroup(reason){const error=new AuthError(...(groupErrors[reason]??['KEY_CONFLICT',409]));error.protocolReason=reason;throw error;}
 function createKeyService({db,auth,conversations,limiter=createSqliteRateLimiter(db)}){
-    const repository=createKeyRepository(db),directory=createSqliteKeyDirectory(db);
+    const repository=createKeyRepository(db),directory=createSqliteKeyDirectory(db),groupRepository=createGroupKeyRepository(db);
     const ready=()=>{if(!protocol)unavailable();};
     const active=context=>{const result=auth.checkSession(context);if(result.status!=='active')throw new AuthError(result.status==='expired'?'SESSION_EXPIRED':'UNAUTHENTICATED',401);};
     function write(context,proof,work){ready();return db.transaction(()=>{
@@ -40,6 +47,22 @@ function createKeyService({db,auth,conversations,limiter=createSqliteRateLimiter
         list(context,input){ready();query(input,[]);return db.transaction(()=>{active(context);return {items:repository.list(context.userId)};}).deferred();},
         revoke(context,proof,id,body){emptyBody(body);return write(context,proof,()=>{const plan=protocol.planDeviceRevocation(context.userId,id,repository.history(id));if(plan.action==='refuse')refuse(plan.reason);
             if(plan.action==='unchanged')return {outcome:'unchanged'};repository.status(plan.deviceKeyIds,'revoked',new Date(auth.now()).toISOString());audit(context.userId,'device.revoked',id);return {outcome:'revoked'};});},
+        listGroupDevices(context,input){ready();query(input,[]);return db.transaction(()=>{active(context);return {items:groupRepository.userGroupDevices(context.userId)};}).deferred();},
+        registerGroupDevice(context,proof,body){ready();
+            const direct=body&&typeof body.directDeviceKeyId==='string'?repository.device(body.directDeviceKeyId):null;
+            const validated=protocol.validateGroupDeviceRegistration(body,{userId:context.userId,directDevice:direct});
+            if(!validated.ok)refuseGroup(validated.reason);
+            return write(context,proof,()=>{const r=validated.value,keyId=protocol.groupDeviceKeyIdFor(r);
+                const lookup={userId:context.userId,directSigningPublicKey:direct.signingPublicKey,
+                    existingKey:groupRepository.groupDevice(keyId),deviceHistory:groupRepository.groupDeviceHistory(r.directDeviceKeyId),
+                    activeDevicesOfUser:groupRepository.userGroupDevices(context.userId).filter(device=>device.status==='active')};
+                const plan=protocol.planGroupDeviceRegistration(r,lookup,{nowMs:auth.now()});
+                if(plan.action==='refuse')refuseGroup(plan.reason);
+                if(plan.action==='duplicate')return {created:false,device:groupRepository.groupDevice(plan.record.groupDeviceKeyId)};
+                const at=new Date(auth.now()).toISOString();groupRepository.statusGroupDevices(plan.supersede,'superseded',at);
+                const device=groupRepository.insertGroupDevice(plan.record,at);audit(context.userId,'group-device.registered',keyId);
+                return {created:true,device};});
+        },
         state(context,id,input){ready();conversationId(id);query(input,['cursor']);
             const scope=createHash('sha256').update(JSON.stringify(['keys',context.userId,id])).digest('hex');let before=1000000001;
             if(input.cursor!==undefined){const raw=input.cursor;if(raw.length>512||!/^[A-Za-z0-9_-]+$/.test(raw)||Buffer.from(raw,'base64url').toString('base64url')!==raw)invalid('cursor');

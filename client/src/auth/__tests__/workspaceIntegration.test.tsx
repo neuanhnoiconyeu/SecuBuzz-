@@ -115,15 +115,18 @@ test('real sessions never receive demo people; failed server logout preserves id
   };
   render(<TestApp service={service} />);
   expect(await screen.findByRole('heading', { name: 'Your conversations' })).toBeInTheDocument();
-  expect(screen.getByText('Verified User · @verified')).toBeInTheDocument();
+  expect(screen.getByText(/Verified User . @verified/)).toBeInTheDocument();
   expect(screen.queryByText('Ava Morgan')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'AI Hub' }));
+  expect(await screen.findByRole('heading', { name: 'AI Hub', level: 1 })).toBeInTheDocument();
+  expect(screen.getByText('Not connected')).toBeInTheDocument();
   expect(screen.queryByRole('log')).not.toBeInTheDocument();
   const signout = screen.getByRole('button', { name: 'Sign out' });
   expect(signout).toHaveAttribute('title', 'Sign out');
   expect(signout.textContent).toBe('');
   fireEvent.click(signout);
   await waitFor(() => expect(screen.getAllByRole('alert').some(alert => alert.textContent?.includes('Your server session may still be active'))).toBe(true));
-  expect(screen.getByText('Verified User · @verified')).toBeInTheDocument();
+  expect(screen.getByText(/Verified User . @verified/)).toBeInTheDocument();
   expect(replace).not.toHaveBeenCalled();
 });
 

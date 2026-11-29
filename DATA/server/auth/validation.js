@@ -1,5 +1,13 @@
 const { AuthError }=require('./errors');
 const controls=/[\u0000-\u001f\u007f-\u009f]/u;
+// Owner-approved (Phase G) minimum. Password-only authentication normally recommends a longer minimum;
+// 8 code points is an explicit trade-off. Maximum length, Unicode and hashing parameters are unchanged.
+const MIN_PASSWORD_LENGTH=8;
+const MAX_PASSWORD_BYTES=1024;
+function passwordInvalid(password, minimum) {
+    return typeof password!=='string' || !password.isWellFormed() || Buffer.byteLength(password)>MAX_PASSWORD_BYTES ||
+        [...password].length < minimum;
+}
 function validate(body,registration) {
     const allowed=registration ? ['username','email','password','displayName'] : ['identifier','password'];
     if (!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).some(key=>!allowed.includes(key))) {
@@ -8,8 +16,7 @@ function validate(body,registration) {
     const invalid=[];
     const password=body.password;
     // No trimming, normalization, truncation or composition rules; reject malformed surrogate input.
-    if (typeof password!=='string' || !password.isWellFormed() || Buffer.byteLength(password)>1024 ||
-        [...password].length < (registration ? 15 : 1)) invalid.push('password');
+    if (passwordInvalid(password, registration ? MIN_PASSWORD_LENGTH : 1)) invalid.push('password');
     if (!registration) {
         if (typeof body.identifier!=='string' || !body.identifier.trim() || body.identifier.length>254 || controls.test(body.identifier)) invalid.push('identifier');
         if (invalid.length) throw new AuthError('VALIDATION_ERROR',400,invalid);
@@ -25,4 +32,5 @@ function validate(body,registration) {
     if (invalid.length) throw new AuthError('VALIDATION_ERROR',400,invalid);
     return {username,email,displayName,password};
 }
-module.exports={ validate };
+module.exports={ validate, passwordInvalid, MIN_PASSWORD_LENGTH, MAX_PASSWORD_BYTES };
+

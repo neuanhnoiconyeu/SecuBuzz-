@@ -1,4 +1,4 @@
-﻿{
+{
     "DATA/package.json":  {
                               "devDependencies":  {
                                                       "nodemon":  "^3.1.14"

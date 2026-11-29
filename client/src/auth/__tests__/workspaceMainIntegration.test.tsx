@@ -25,7 +25,7 @@ jest.mock('@/dev/calling/DevelopmentCallingTestView', () => ({ DevelopmentCallin
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'test', NEXT_PUBLIC_DEV_CALLS_ENABLED: 'false' });
+  jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'test', NEXT_PUBLIC_DEV_CALLS_ENABLED: 'false', NEXT_PUBLIC_VOICE_ROOMS_ENABLED: 'true' });
 });
 afterEach(() => jest.restoreAllMocks());
 

@@ -3,7 +3,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import type { SessionApi } from '@/api/sessionApi';
 import { useRoomCatalog, roomFailure } from '@/voice/useRoomCatalog';
 import type { AuthUser } from '@/auth/authModel';
-import { BrandLogo } from '@/components/branding';
+import { AfterlifeScene, Ornament } from '@/components/afterlife/AfterlifeUI';
 import { Button, Dialog } from '@/components/ui';
 import { ConversationSidebar } from '@/components/messenger/ConversationSidebar';
 import { useLiveKitConnection } from '@/voice/useLiveKitConnection';
@@ -62,10 +62,10 @@ export function VoiceRoomsWorkspace({ user, onClose, onLogout, isLoggingOut, log
     } catch (e) { if (mounted.current) setFailure(roomFailure(e)); }
     finally { await catalog.refresh(); operation.current = false; if (mounted.current) setSaving(false); }
   };
-  return <main className="app-shell"><div className="messenger-app voice-workspace">
-    <div className="messenger-window-chrome">SecuBuzz · Voice Rooms</div>
+  return <main className="app-shell" data-afterlife><AfterlifeScene variant="app" /><div className="messenger-app voice-workspace">
+    <div className="messenger-window-chrome"><div className="al3-window-chrome-copy"><strong>SECUBUZZ</strong><span>/ AFTERLIFE V3</span></div><span className="al3-window-chrome-status">Voice rooms</span></div><Ornament variant="ribbon" className="al3-window-ornament" />
     <nav className="messenger-navigation voice-workspace-nav" aria-label="Voice room navigation">
-      <BrandLogo variant="compact" size="sm" decorative />
+      <span className="al3-rail-brand" aria-hidden="true" />
       <span className="voice-workspace-user" title={user.displayName}>{user.displayName}</span>
       <Button variant="ghost" size="sm" onClick={onClose}>Back to account</Button>
       <Button variant="outline" size="sm" disabled={isLoggingOut} loading={isLoggingOut} onClick={() => void onLogout()}>Sign Out</Button>

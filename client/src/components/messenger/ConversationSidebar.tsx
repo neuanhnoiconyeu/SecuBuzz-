@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Bot, Search, Users, UserRound, X } from 'lucide-react';
+import { Bot, Plus, Search, Users, UserRound, X } from 'lucide-react';
 import { Avatar, Badge } from '@/components/ui';
+import { AfterlifeTooltip } from '@/components/afterlife/AfterlifeTooltip';
 import type { Conversation } from '@/conversations/conversationModel';
 
 export type ConversationSidebarItem = Pick<Conversation, 'id' | 'displayName' | 'type' | 'avatarUrl' | 'presence' | 'lastMessagePreview' | 'lastActivityAt' | 'unreadCount'>;
@@ -10,6 +11,7 @@ export interface ConversationSidebarProps {
   activeConversationId: string | null;
   mobileListOpen: boolean;
   onSelect(conversationId: string): void;
+  onNewConversation?: () => void;
   voiceRooms?: ReactNode;
   showConversations?: boolean;
   mode?: 'demo' | 'remote';
@@ -39,6 +41,7 @@ export function ConversationSidebar({
   conversations,
   mobileListOpen,
   onSelect,
+  onNewConversation,
   voiceRooms,
   showConversations = true,
   mode = 'demo',
@@ -72,11 +75,20 @@ export function ConversationSidebar({
       {showConversations && <>
       <div className="conversation-browse-header">
         <div className="conversation-sidebar-heading">
-          <div>
+          <div className="conversation-sidebar-heading__copy">
             <p className="conversation-sidebar-eyebrow">Your conversations</p>
             <h2 className="display-heading">Messages</h2>
           </div>
-          <Badge status="info">{mode === 'demo' ? 'Demo' : 'Private chats'}</Badge>
+          <div className="conversation-sidebar-heading__actions">
+            <Badge status="info">{mode === 'demo' ? 'Demo' : 'Private chats'}</Badge>
+            {onNewConversation ? (
+              <AfterlifeTooltip label="New conversation" placement="top">
+                <button type="button" className="conversation-new-button" aria-label="New conversation" onClick={onNewConversation}>
+                  <Plus size={16} aria-hidden="true" />
+                </button>
+              </AfterlifeTooltip>
+            ) : null}
+          </div>
         </div>
 
         <div className="conversation-search">
@@ -152,12 +164,14 @@ export function ConversationSidebar({
                   <span className="conversation-list-avatar">
                     <Avatar name={conversation.displayName} {...(conversation.avatarUrl ? { src: conversation.avatarUrl } : {})}
                       {...(conversation.presence ? { status: conversation.presence } : {})} size="md" />
-                    <span className={`conversation-avatar-type conversation-avatar-type--${conversation.type}`} title={typeLabel}>
+                    <span className={`conversation-avatar-type conversation-avatar-type--${conversation.type}`}>
                       <ConversationTypeIcon type={conversation.type} />
                     </span>
                   </span>
                   <span className="conversation-list-copy">
-                    <span className="conversation-list-name" title={conversation.displayName}>{conversation.displayName}</span>
+                    <AfterlifeTooltip label={conversation.displayName} placement="top">
+                      <span className="conversation-list-name">{conversation.displayName}</span>
+                    </AfterlifeTooltip>
                     <span className="conversation-list-preview">{conversation.lastMessagePreview}</span>
                   </span>
                   <span className="conversation-list-trailing">

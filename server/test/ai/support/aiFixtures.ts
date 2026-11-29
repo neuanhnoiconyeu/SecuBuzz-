@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { loadAiConfig, type AiConfig } from '../../../src/ai/config.ts';
 import { AI_DISCLOSURE, computePayloadDigest } from '../../../src/ai/consent.ts';
 import { createAiHttpHandler, type AiCsrfInput, type AiCsrfVerifier, type AiHttpHandler, type AiHttpHandlerOptions } from '../../../src/ai/http.ts';
-import { MemoryAiUsageStore, type AiReservation, type AiReservationRequest, type AiUsageStore } from '../../../src/ai/usage.ts';
+import { MemoryAiUsageStore, type AiReservation, type AiReservationRequest, type AiUsageStore, type AiUsageLimits, type AiReconciliation } from '../../../src/ai/usage.ts';
 import type { AiGenerationRequest } from '../../../src/ai/validation.ts';
 import { CapturingLogger, TestSessionResolver, type FaultMode } from '../../support/fixtures.ts';
 
@@ -20,6 +20,11 @@ export const TEST_GEMINI_KEY = 'test-only-not-a-real-gemini-key-0000000000';
 export const TEST_ORIGIN = 'http://localhost:3000';
 export const TEST_CONSENT_SECRET = 'test-only-consent-secret-0123456789abcdef';
 export const SESSION_COOKIE = 'secubuzz_session';
+export const TEST_TOKEN_COUNTER = Object.freeze({
+  async countInputTokens(_prompt: unknown, _signal: AbortSignal) {
+    return { estimatedInputTokens: 100, countedInputTokens: 120, reservedInputTokens: 1_000 };
+  },
+});
 
 /** Remote AI enabled with test limits. The limits are test values, not Google quotas. */
 export function aiEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -29,6 +34,7 @@ export function aiEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     GEMINI_MODEL: 'gemini-3.5-flash-lite',
     GEMINI_API_KEY: TEST_GEMINI_KEY,
     AI_PROJECT_RPM: '50',
+    AI_PROJECT_TPM: '250000',
     AI_PROJECT_RPD: '500',
     AI_USER_RPM: '20',
     AI_USER_RPD: '200',
@@ -168,6 +174,14 @@ export class SharedTestUsageStore implements AiUsageStore {
   reserve(request: AiReservationRequest): Promise<AiReservation> {
     this.backend.reserveCalls += 1;
     return faulted(this.reserveMode, { status: 'user_minute', retryAfterSeconds: 'soon' }, () => this.backend.memory.reserve(request));
+  }
+
+  admitPreflight(scope: string, userId: string, now: Date, limits: AiUsageLimits): Promise<AiReservation> {
+    return this.backend.memory.admitPreflight(scope, userId, now, limits);
+  }
+
+  reconcile(scope: string, reservationId: string, actualInputTokens: number | null, now: Date): Promise<AiReconciliation> {
+    return this.backend.memory.reconcile(scope, reservationId, actualInputTokens, now);
   }
 
   async release(scope: string, reservationId: string): Promise<void> {
@@ -329,6 +343,7 @@ export async function startAiServer(options: AiTestServerOptions = {}): Promise<
     ...(withResolver ? { sessionResolver: sessions } : {}),
     ...(withCsrf ? { csrfVerifier: csrf } : {}),
     ...(store ? { usageStore: store } : {}),
+    tokenCounter: options.tokenCounter ?? TEST_TOKEN_COUNTER,
   });
   const httpServer = createServer(wrap ? wrap(handler) : (request, response) => handler(request, response));
   await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));

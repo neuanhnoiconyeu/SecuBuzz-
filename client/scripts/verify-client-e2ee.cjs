@@ -33,7 +33,7 @@ async function login(page, origin, username, password) {
   await page.getByRole('button', { name: 'Sign In', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Your conversations', exact: true })).toBeVisible({ timeout: 60000 });
 }
 async function logout(page) {
-  await page.getByRole('button', { name: 'Sign Out', exact: true }).click();
+  await page.getByRole('button', { name: /^Sign out$/i }).first().click();
   // Wait for the authenticated logout lifecycle, rather than navigating away
   // while its CSRF/logout requests and resource disposal are still pending.
   await expect(page.getByLabel('Username or email')).toBeVisible({ timeout: 30000 });
@@ -133,11 +133,11 @@ async function send(page, text) {
     // Respect its window; never bypass the limiter or replace its CSRF service.
     evidence.accountSwitchCooldownMs = 60000; await delay(evidence.accountSwitchCooldownMs);
     await logout(alice);
-    await login(alice, origin, usernames[2], password); await expect(alice.getByRole('button', { name: 'Enroll this browser — older history may be unavailable', exact: true })).toBeVisible();
+    await login(alice, origin, usernames[2], password); await expect(alice.getByRole('button', { name: 'Enroll this browser', exact: true })).toBeVisible();
     await expect(alice.getByRole('log')).toHaveCount(0); check('same-browser account switch clears plaintext and isolates device enrollment', true);
     await logout(alice);
     await login(alice, origin, usernames[1], password);
-    const enrollSwitched = alice.getByRole('button', { name: 'Enroll this browser — older history may be unavailable', exact: true });
+    const enrollSwitched = alice.getByRole('button', { name: 'Enroll this browser', exact: true });
     await expect(enrollSwitched).toBeVisible(); await expect(alice.getByRole('log')).toHaveCount(0);
     const priorDevices = (await api(alice, '/api/keys/devices')).body.items;
     alice.once('dialog', dialog => dialog.dismiss()); await enrollSwitched.click();

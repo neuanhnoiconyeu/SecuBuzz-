@@ -1,10 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { LogOut, Minus, Square, X } from 'lucide-react';
-import { BrandLogo } from '@/components/branding';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LogOut } from 'lucide-react';
+import { AfterlifeScene, PixelBadge } from '@/components/afterlife/AfterlifeUI';
 import { Button } from '@/components/ui';
 import { FriendsPage } from '@/components/friends/FriendsPage';
+import { GroupsPage } from '@/components/groups/GroupsPage';
+import { FileManagementCenter } from '@/components/files/FileManagementCenter';
+import { AIHub } from '@/components/ai/AIHub';
+import { createAIProvider } from '@/ai/demoAIProvider';
 import { ProfileDialog } from '@/components/profile/ProfileDialog';
 import { useAuth } from '@/auth/AuthProvider';
 import { ApiError, type SessionApi } from '@/api/sessionApi';
@@ -27,7 +31,7 @@ import { useBrowserTabNotifications } from '@/notifications/useBrowserTabNotific
 interface Resources { version: number; api: SessionApi; profiles: RemoteProfileService; friends: RemoteFriendsService; secure: SecureMessagingSession; live?: SecureRealtimeWorkspace }
 function sectionFromHash(): MessengerSection {
   const hash = window.location.hash;
-  return hash === '#friends' ? 'friends' : hash === '#security' ? 'security' : hash === '#ai-hub' ? 'ai' : 'chats';
+  return hash === '#friends' ? 'friends' : hash === '#groups' ? 'groups' : hash === '#files' ? 'files' : hash === '#security' ? 'security' : hash === '#ai-hub' ? 'ai' : 'chats';
 }
 
 /** Real sessions have no demo transport, conversations, AI provider or inferred presence. */
@@ -58,10 +62,25 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
   const auth = useAuth();
   const profile = useCurrentProfile(resources.profiles);
   const friends = useFriends(resources.friends);
+  const aiProvider = useMemo(() => createAIProvider(auth.user?.isDemo ?? false), [auth.user?.isDemo]);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_AI_REMOTE_READY !== 'true') return;
+    let active = true;
+    void resources.api.request('/api/auth/csrf').then(result => {
+      if (!active || !result || typeof result !== 'object') return;
+      const token = (result as { csrfToken?: unknown }).csrfToken;
+      if (typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) return;
+      let meta = document.querySelector<HTMLMetaElement>('meta[name="secubuzz-csrf-token"]');
+      if (!meta) { meta = document.createElement('meta'); meta.name = 'secubuzz-csrf-token'; document.head.appendChild(meta); }
+      meta.content = token;
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [resources.api]);
   useEffect(() => { void resources.live?.refresh().catch(() => {}); }, [resources.live, friends.snapshot]);
   const [section, setSection] = useState<MessengerSection>('chats');
   const [profileOpen, setProfileOpen] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const [groupFocus, setGroupFocus] = useState<string | null>(null);
   const audio = useNotificationAudio();
   const onIncomingMessage = useCallback((event: NonNullable<ReturnType<SecureRealtimeWorkspace['getSnapshot']>['incomingMessage']>) => audio?.notify('message', JSON.stringify([event.conversationId, event.id])), [audio]);
   const onIncomingBuzz = useCallback((event: { id: string }) => audio?.notify('buzz', event.id), [audio]);
@@ -83,32 +102,58 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
   };
   const loadPublicProfile = useCallback((id: string, signal: AbortSignal) => resources.friends.getPublicProfile(id, signal), [resources.friends]);
   const account = profile.profile ?? auth.user;
-  const accountLabel = account ? `${account.displayName} · @${account.username}` : '';
-  return <main className="app-shell real-workspace-shell">
-    <div className="messenger-app real-messenger" data-buzz-active={Boolean(buzz.effectConversation)}>
+  const accountLabel = account ? `${account.displayName} \u00b7 @${account.username}` : '';
+  return <main className="app-shell real-workspace-shell" data-afterlife>
+    <AfterlifeScene variant="app" />
+    <div className="messenger-app messenger-app--rail real-messenger" data-buzz-active={Boolean(buzz.effectConversation)}>
       <div className="messenger-window-chrome">
-        <BrandLogo variant="compact" size="sm" decorative />
-        <span className="messenger-window-controls" aria-hidden="true"><Minus size={12} /><Square size={10} /><X size={12} /></span>
+        <div className="al3-window-chrome-copy">
+          <span className="al3-titlebar-brand">Afterlife</span>
+          <span className="al3-titlebar-sub">SecuBuzz</span>
+        </div>
+        {auth.error && <p role="alert" className="al3-titlebar-alert">{auth.error.message}</p>}
+        <span className="al3-window-chrome-status">Signed in</span>
       </div>
       <MainNavigation activeSection={section} onSelect={selectSection} mode="remote"
         profile={profile.profile} profileLoading={profile.isLoading} onOpenProfile={() => setProfileOpen(true)}
-        pendingRequestCount={friends.snapshot.incomingRequests.length} profileActions={<NotificationSoundToggle />} />
+        pendingRequestCount={friends.snapshot.incomingRequests.length}
+        profileActions={<NotificationSoundToggle />} />
       <section id="chats" className="messenger-chat-section real-chat-section" hidden={section !== 'chats'} aria-labelledby="real-chats-title">
         <SecureConversationPanel session={resources.secure} live={resources.live} active={active && section === 'chats'} selectedId={conversationId} onSelect={setConversationId} displayName={account?.displayName ?? ''}
-          onOpenVoiceRooms={onOpenVoiceRooms} onOpenFriends={() => selectSection('friends')} buzzController={buzz} />
+          onOpenVoiceRooms={onOpenVoiceRooms} onOpenFriends={() => selectSection('friends')}
+          onNewConversation={() => selectSection('friends')} buzzController={buzz} />
       </section>
       <section id="friends" className="messenger-friends-section" hidden={section !== 'friends'} aria-labelledby="friends-page-title">
         <FriendsPage controller={friends} currentUser={account} canMessage={() => true}
-          onMessage={async user => { const conversation = await resources.secure.api.createDirect(user.id); setConversationId(conversation.id); selectSection('chats'); }} loadPublicProfile={loadPublicProfile} />
+          onMessage={async user => { const conversation = await resources.secure.api.createDirect(user.id); await resources.live?.refresh(); setConversationId(conversation.id); selectSection('chats'); }} loadPublicProfile={loadPublicProfile} />
       </section>
-      <section id="ai-hub" className="messenger-security-section" hidden={section !== 'ai'} aria-labelledby="real-ai-title">
-        <div className="security-page-heading"><h1 id="real-ai-title" className="display-heading display-heading--page">AI Hub</h1>
-          <p>AI tools are not connected for this account.</p></div>
+      <section id="groups" className="messenger-groups-section" hidden={section !== 'groups'} aria-labelledby="groups-page-title">
+        <GroupsPage api={resources.api} secure={resources.secure} currentUserId={auth.user?.id ?? ''}
+          displayName={account?.displayName ?? ''} active={section === 'groups'} focusGroupId={groupFocus} />
       </section>
+      <section id="files" className="messenger-files-section" hidden={section !== 'files'} aria-labelledby="files-page-title">
+        <FileManagementCenter session={resources.secure} api={resources.api} active={section === 'files'}
+          onOpenConversation={conversationId => { setConversationId(conversationId); selectSection('chats'); }}
+          onOpenGroup={groupId => { setGroupFocus(groupId); selectSection('groups'); }} />
+      </section>
+      <AIHub active={section === 'ai'} provider={aiProvider} conversationId={conversationId ?? ''}
+        entry={null} onReviewDraft={() => {}} />
       <section id="security" className="messenger-security-section" hidden={section !== 'security'} aria-labelledby="real-security-title">
         <div className="security-page-heading"><h1 id="real-security-title" className="display-heading display-heading--page">Security</h1>
           <p>Your account uses server-verified sessions. Profile and friendship changes require a security check.</p>
           <p>Secure device keys persist in this browser. Messages use verified key epochs, authenticated live delivery and encrypted REST history. Server-authenticated keys use trust on first use.</p></div>
+        <div className="al3-security-grid">
+          <article className="al3-security-card"><PixelBadge tone="success">Authenticated</PixelBadge>
+            <h3>Account authentication</h3><p>The server confirmed this session. This is not a cryptographic identity verification.</p></article>
+          <article className="al3-security-card"><PixelBadge tone="violet">Device keys</PixelBadge>
+            <h3>Local key storage</h3><p>Secure device keys persist in this browser and are used for message key epochs.</p></article>
+          <article className="al3-security-card"><PixelBadge tone="silver">Delivery</PixelBadge>
+            <h3>Encrypted history</h3><p>Messages use authenticated live delivery and encrypted REST history.</p></article>
+          <article className="al3-security-card"><PixelBadge tone="warning">Trust</PixelBadge>
+            <h3>Key authenticity</h3><p>Server-authenticated keys use trust on first use; verify safety numbers out of band.</p></article>
+          <article className="al3-security-card"><PixelBadge tone="silver">Enrollment</PixelBadge>
+            <h3>Device enrollment</h3><p>Browser enrollment is explicit in Chats. A saved account session does not by itself prove device trust.</p></article>
+        </div>
       </section>
       <footer className="real-account-footer">
         <span className="real-account-identity" title={accountLabel}>{accountLabel}</span>

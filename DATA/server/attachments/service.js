@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 // DB-6B T-6B-23..27. All SQLite access goes through the existing repositories.
 // A file is written only after a durable reservation; no transaction crosses storage I/O.

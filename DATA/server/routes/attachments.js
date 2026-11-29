@@ -6,6 +6,7 @@ function createEncryptedAttachmentRouter(service,middleware){
     router.use((req,res,next)=>{try{service.rate(req.auth,req.socket.remoteAddress||'unknown',!['GET','HEAD'].includes(req.method));next();}catch(e){next(e);}});
     router.use((req,res,next)=>['GET','HEAD'].includes(req.method)?next():middleware.requireCsrf(req,res,next));
     router.get('/limits',(req,res)=>res.json(service.limits()));
+    router.get('/mine',(req,res)=>res.json(service.listFiles(req.auth,req.query)));
     router.post('/',(req,res,next)=>{
         if(req.headers['content-type']!=='application/octet-stream'||req.headers['content-encoding']||
             ['x-file-name','x-file-key','x-metadata-ciphertext','x-file-iv','x-file-auth-tag'].some(h=>req.headers[h]!==undefined))return sendError(res,'UNSUPPORTED_MEDIA_TYPE',415);

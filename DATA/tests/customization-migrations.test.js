@@ -22,8 +22,8 @@ function foreignKeys(db,table) {
 
 test('fresh empty database migrates through customization retention with integrity and idempotence',t=>{
     const {db}=fixture(t,{migrate:false});
-    assert.deepEqual(migrate(db),{version:16,applied:migrationList.map(entry=>entry.name)});
-    assert.deepEqual(migrate(db),{version:16,applied:[]});
+    assert.deepEqual(migrate(db),{version:20,applied:migrationList.map(entry=>entry.name)});
+    assert.deepEqual(migrate(db),{version:20,applied:[]});
     assert.equal(db.pragma('foreign_keys',{simple:true}),1);
     assert.deepEqual(db.pragma('foreign_key_check'),[]);
     assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
@@ -57,6 +57,7 @@ test('upgrade from version 14 preserves existing rows, customization, ownership,
     const preservedTables=['Users','Friendships','Conversations','ConversationMembers','Messages','Attachments','DeviceKeys',
         'ConversationKeyEpochs','ConversationKeyWraps','VoiceRooms'];
     const preservedBefore=Object.fromEntries(preservedTables.map(table=>[table,rows(db,table)]));
+    const preservedColumns=Object.fromEntries(preservedTables.map(table=>[table,Object.keys(preservedBefore[table][0]??{})]));
 
     assert.deepEqual(migrate(db,{directory:directoryThrough(t,15)}).applied,['0015-conversation-customization.sql']);
     db.prepare(`INSERT INTO UserProfileAvatars(user_id,storage_key,mime_type,byte_size,sha256,updated_at)
@@ -69,11 +70,15 @@ test('upgrade from version 14 preserves existing rows, customization, ownership,
         .map(table=>[table,rows(db,table)]));
     const revisionBefore=db.prepare("SELECT revision FROM SocialRevisions WHERE user_id='custom-b'").get().revision;
 
-    assert.deepEqual(migrate(db).applied,['0016-customization-retention.sql']);
-    for(const table of preservedTables)assert.deepEqual(rows(db,table),preservedBefore[table],`${table} is preserved`);
+    assert.deepEqual(migrate(db).applied,['0016-customization-retention.sql','0017-group-key-epochs.sql','0018-ai-usage.sql','0019-password-reset.sql','0020-ai-input-tpm.sql']);
+    for(const table of preservedTables){
+        const columns=preservedColumns[table];
+        const after=rows(db,table).map(row=>Object.fromEntries(columns.map(column=>[column,row[column]])));
+        assert.deepEqual(after,preservedBefore[table],`${table} is preserved`);
+    }
     for(const table of Object.keys(customizationBefore))
         assert.deepEqual(rows(db,table),customizationBefore[table],`${table} customization is preserved`);
-    assert.deepEqual(migrate(db),{version:16,applied:[]});
+    assert.deepEqual(migrate(db),{version:20,applied:[]});
     assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
     assert.deepEqual(db.pragma('foreign_key_check'),[]);
 

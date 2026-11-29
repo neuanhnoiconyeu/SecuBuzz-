@@ -18,15 +18,15 @@ Server-side preservation is feasible and was verified on a copy using the actual
 | --- | --- | --- | --- | --- | --- |
 | Working-tree `DATA/server/database/database.sqlite` plus its sidecars | Unversioned original four-table schema | 1 / 0 | 0 / 0 | None | None |
 | Fixed stash `63aba73fe07e318de6b51ec9cf6fd56b10b4c9d3`, database blob | 11 | 4 / 3 | 1 / 7 | 2 active | 0 |
-| Docker `secubuzz-_sqlite-data` | 12 | 2 / 2 | 0 / 0 | 0 | 0 |
+| Docker `<APPLICATION_VOLUME>` | 12 | 2 / 2 | 0 / 0 | 0 | 0 |
 | Standalone `server/data/yahoo_messenger.db` plus sidecars | Separate DB5/DB6 schema, no canonical migration ledger | 0 / 0 | 0 / 0 | None | 0 |
 
 The **stash is the useful legacy source**, not the current 4 KiB working-tree database. Its database blob is 581,632 bytes; WAL/SHM paths are absent from that stash tree, not nonempty recoverable sidecars. The stored database opens correctly without them. All seven messages are active authenticated V2 envelopes. It also contains one signed conversation epoch, two recipient wraps, 11 receipts, one friendship, three credential records, seven sessions and associated profile/audit metadata. These are a point-in-time inventory, not proof that no later messages existed elsewhere.
 
-Both current Docker containers are healthy: `secubuzz--backend-1` and `secubuzz--frontend-1`, Compose project `secubuzz-`. Its volumes are:
+Both current Docker containers are healthy: `<APPLICATION_VOLUME>` and `<APPLICATION_VOLUME>`, Compose project `secubuzz-`. Its volumes are:
 
-- `secubuzz-_sqlite-data` mounted at `/var/lib/secubuzz/sqlite`.
-- `secubuzz-_private-storage` mounted at `/var/lib/secubuzz/attachments`.
+- `<APPLICATION_VOLUME>` mounted at `/var/lib/application-data`.
+- `<APPLICATION_VOLUME>` mounted at `/var/lib/application-data`.
 
 The Docker and legacy registered-account identities are disjoint. No username/email-key collision was detected, but that does **not** establish that merging independent databases is supported. Preserve the current Docker accounts in their existing volumes.
 
@@ -46,7 +46,7 @@ Private inspection evidence and disposable databases are under ignored `.cache/p
 
 Relevant implementation: [devices.ts](../client/src/security/e2ee/devices.ts), [storage.ts](../client/src/security/e2ee/storage.ts), and [session.ts](../client/src/security/e2ee/session.ts).
 
-Device signing/agreement private keys and cached AES conversation keys are non-extractable `CryptoKey` objects in account-scoped records of origin-scoped IndexedDB `secubuzz-e2ee-v1`. The server holds public device registrations and recipient-wrapped epochs. A historical wrap must match both the original user ID and device-key ID.
+Device signing/agreement private keys and cached AES conversation keys are non-extractable `CryptoKey` objects in account-scoped records of origin-scoped IndexedDB `<APPLICATION_VOLUME>`. The server holds public device registrations and recipient-wrapped epochs. A historical wrap must match both the original user ID and device-key ID.
 
 `http://localhost:3000` and `http://localhost:3001` are different storage origins, even in one browser profile. Copying SQLite does not transfer private keys. A new enrollment on 3001 can support future messages after normal key review; it does not grant old epoch keys. There is no supported cross-origin private-key export/import, recovery or device-linking workflow in the current implementation. Do not copy browser key stores, clear site data, change storage identifiers, reset rollback watermarks or bypass enrollment to make history appear.
 
@@ -56,7 +56,7 @@ Keeping the origin also preserves local Delete for Me preferences, revision wate
 
 ## Attachment and voice preservation
 
-The authenticated encrypted binary directory defaults to `<directory containing DB_PATH>/encrypted-attachments`, not `ATTACHMENT_STORAGE_DIR`. Therefore Docker's authenticated files belong at `/var/lib/secubuzz/sqlite/encrypted-attachments`, inside **sqlite-data**. `/var/lib/secubuzz/attachments` is the separately reserved private-storage volume. Legacy's default encrypted directory is `DATA/server/database/encrypted-attachments`; it is absent. `server/private-attachments` exists and is empty. Both Docker storage directories are also empty.
+The authenticated encrypted binary directory defaults to `<directory containing DB_PATH>/encrypted-attachments`, not `ATTACHMENT_STORAGE_DIR`. Therefore Docker's authenticated files belong at `/var/lib/application-data`, inside **sqlite-data**. `/var/lib/application-data` is the separately reserved private-storage volume. Legacy's default encrypted directory is `DATA/server/database/encrypted-attachments`; it is absent. `server/private-attachments` exists and is empty. Both Docker storage directories are also empty.
 
 For this fixed stash, zero attachment rows and zero available files means no associated persisted media payload needs copying. Encrypted message content was not decrypted/classified. Future snapshots containing media must copy the entire matching encrypted directory with the ledger, preserving storage-key filenames and bytes; validate ready-file lengths and ciphertext SHA-256 values. Voice uses the same attachment ledger/store and needs no separate conversion. Preserve lifecycle/expiry/tombstone metadata; do not revive purged/unsent files. Browser Demo blobs are separate local data, not an authenticated server-file export.
 
@@ -69,7 +69,7 @@ For this fixed stash, zero attachment rows and zero available files means no ass
 3. Recover the fixed stash into a **new private backup directory**, without applying/popping the stash. Use binary-safe extraction; PowerShell text redirection is unsuitable for SQLite blobs. Produce a clean SQLite backup from that immutable recovered copy. The following recipe is for the inspected fixed stash with no attachment rows:
 
 ```powershell
-Set-Location 'D:\Project\SecuBuzz-'
+Set-Location '<LOCAL_PATH>'
 $migrationRoot = Join-Path (Get-Location) ('docker/backups/legacy-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path "$migrationRoot/sqlite", "$migrationRoot/private-storage" | Out-Null
 @'
@@ -102,27 +102,27 @@ Its validated contents are reproduced here so the plan does not depend on retain
 ```yaml
 services:
   backend:
-    image: sha256:c05933509aede80bf9afa123fa12a38597ba9c7fbd48bd5bc3d556734ef11ae7
+    image: sha256:[snapshot digest withheld]
     ports: !override
       - "127.0.0.1:3000:3001"
     environment:
       AUTH_ALLOWED_ORIGINS: http://localhost:3000
   frontend:
-    image: sha256:5a20037f94419f92135c4b94b8ca91a67cb63a982cb5fe2db6fbf2c5bf07c8c4
+    image: sha256:[snapshot digest withheld]
 volumes:
   sqlite-data:
     external: true
-    name: secubuzz-legacy-pilot-20261122-sqlite
+    name: <APPLICATION_VOLUME>
   private-storage:
     external: true
-    name: secubuzz-legacy-pilot-20261122-private
+    name: <APPLICATION_VOLUME>
 ```
 
 ```powershell
-$project = 'secubuzz-legacy-pilot-20261122'
-$sqliteVolume = 'secubuzz-legacy-pilot-20261122-sqlite'
-$privateVolume = 'secubuzz-legacy-pilot-20261122-private'
-$helperImage = 'sha256:c05933509aede80bf9afa123fa12a38597ba9c7fbd48bd5bc3d556734ef11ae7'
+$project = '<APPLICATION_VOLUME>'
+$sqliteVolume = '<APPLICATION_VOLUME>'
+$privateVolume = '<APPLICATION_VOLUME>'
+$helperImage = 'sha256:[snapshot digest withheld]'
 $override = '.cache/phase12b-e2f8p1/restore-origin3000.review.yaml'
 $existing = @(docker volume ls --format '{{.Name}}')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect existing volumes' }
@@ -151,15 +151,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Database permissions validation required' }
 
 ```powershell
 foreach ($volume in @($sqliteVolume,$privateVolume)) {
-  if (@('secubuzz-_sqlite-data','secubuzz-_private-storage') -contains $volume) { throw 'Refusing an original Docker volume' }
+  if (@('<APPLICATION_VOLUME>','<APPLICATION_VOLUME>') -contains $volume) { throw 'Refusing an original Docker volume' }
   $labels = docker volume inspect $volume --format '{{json .Labels}}' | ConvertFrom-Json
   if ($LASTEXITCODE -ne 0 -or $labels.'secubuzz.migration' -ne 'phase12b') { throw 'Unverified migration target volume' }
   $attached = @(docker ps -a -q --filter "volume=$volume")
   if ($LASTEXITCODE -ne 0 -or $attached.Count -gt 0) { throw 'Target volume has an attached container; stop and review' }
 }
-docker run --rm --pull never --network none --read-only --user 1000:1000 --entrypoint node -e DB_PATH=/var/lib/secubuzz/sqlite/database.sqlite --mount "type=volume,source=$sqliteVolume,target=/var/lib/secubuzz/sqlite" $helperImage /workspace/DATA/scripts/migrate.js
+docker run --rm --pull never --network none --read-only --user 1000:1000 --entrypoint node -e DB_PATH=/var/lib/application-data --mount "type=volume,source=$sqliteVolume,target=/var/lib/application-data" $helperImage /workspace/DATA/scripts/migrate.js
 if ($LASTEXITCODE -ne 0) { throw 'Migration failed; retain all sources and inspect the new volume' }
-Get-Content -Raw docker/database-check.cjs | docker run --rm -i --pull never --network none --read-only --user 1000:1000 --entrypoint node -e SECUBUZZ_DOCKER_VALIDATION=true -e DB_PATH=/var/lib/secubuzz/sqlite/database.sqlite --mount "type=volume,source=$sqliteVolume,target=/var/lib/secubuzz/sqlite,readonly" $helperImage --input-type=commonjs
+Get-Content -Raw docker/database-check.cjs | docker run --rm -i --pull never --network none --read-only --user 1000:1000 --entrypoint node -e <APPLICATION_VOLUME>=true -e DB_PATH=/var/lib/application-data --mount "type=volume,source=$sqliteVolume,target=/var/lib/application-data" $helperImage --input-type=commonjs
 if ($LASTEXITCODE -ne 0) { throw 'Read-only restored database checks failed' }
 ```
 

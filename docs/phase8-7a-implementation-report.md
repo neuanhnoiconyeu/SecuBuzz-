@@ -1,6 +1,6 @@
 # Phase 8.7A implementation report
 
-Workspace: `D:\Projects\SecuBuzz-`. Branch: `main`. Baseline: `418202a121eabe4770e74ab3aeda4f3680f840c5`, initially clean. No commit, push, merge, server, schema, crypto primitive, Kiro Hook, MCP, or later-phase change is included.
+Workspace: `<LOCAL_PATH>`. Branch: `main`. Baseline: `418202a121eabe4770e74ab3aeda4f3680f840c5`, initially clean. No commit, push, merge, server, schema, crypto primitive, Kiro Hook, MCP, or later-phase change is included.
 
 ## A. Implementation summary
 
@@ -65,7 +65,7 @@ Realtime/Kiro must supply cookie-authenticated sockets, Origin/CORS policy, room
 
 ## E. Verification
 
-Commands ran from `D:\Projects\SecuBuzz-\client` on the final application source:
+Commands ran from `<LOCAL_PATH>` on the final application source:
 
 | Command | Result |
 | --- | --- |
@@ -79,7 +79,7 @@ The new suites cover strict payload validation, malformed/tampered envelopes, li
 
 One intermediate Jest run overlapped a production build and hit existing five-second integration-test timeouts; no existing test or timeout was weakened. The final sequential run above passed all suites without those failures.
 
-Final-source browser verification executed in headless Chrome 156 through CDP: **538/538 assertions passed**: 503 demo-matrix assertions, nine production assertions, and 26 supplementary controls/title-fit assertions. Light and Dark were exercised at 1440×1000, 1024×900 and 390×844; System followed live OS color-scheme changes while preserving message/session state. All three runs used the same 83-file application-source fingerprint, `59c3108df60a56f20f3259b8363290d7147761f28d30ca4455eef5c56262518a`, and production used the build ID above.
+Final-source browser verification executed in headless Chrome 156 through CDP: **538/538 assertions passed**: 503 demo-matrix assertions, nine production assertions, and 26 supplementary controls/title-fit assertions. Light and Dark were exercised at 1440×1000, 1024×900 and 390×844; System followed live OS color-scheme changes while preserving message/session state. All three runs used the same 83-file application-source fingerprint, `[snapshot digest withheld]`, and production used the build ID above.
 
 Browser actions covered demo login, Messenger/connection initialization, all four send/receipt states, SecureBot's fixed local reply, explicit DM/group arrivals and multiple typers, Friends/chat/sidebar presence, inactive and hidden-active unread previews, disconnect/navigation/reconnect, safe manual retry and its three-attempt bound, draft/history retention, logout cancellation and Nova identity isolation. Production `/`, `/login` and `/signup` exposed neither demo authentication nor realtime fallback. No real Socket.IO service was contacted.
 

@@ -24,7 +24,7 @@ test('the bridge never imports DATA code, a database driver or test code; only t
 test('the bridge reads no environment variables except the entry script\'s DATA_ROOT', () => {
   for (const name of sources) {
     const uses = [...readFileSync(join(dataRoot, name), 'utf8').matchAll(/process\.env\.[A-Z_]+/g)].map((match) => match[0]);
-    assert.deepEqual(uses, name === 'main.ts' ? ['process.env.DATA_ROOT'] : [], name);
+    assert.deepEqual(uses, name === 'main.ts' ? ['process.env.DATA_ROOT', 'process.env.VOICE_ROOMS_ENABLED'] : [], name);
   }
 });
 

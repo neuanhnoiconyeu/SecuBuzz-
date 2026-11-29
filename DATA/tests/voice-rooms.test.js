@@ -53,10 +53,10 @@ test('additive schema 13-to-14 upgrade preserves records/checksums, repeats and 
  migrate(db,{directory:dir});
  db.prepare("INSERT INTO Users(user_id,username,display_name) VALUES('owner','owner','Owner')").run();
  const before=db.prepare('SELECT * FROM Users').all(),ledger=db.prepare('SELECT * FROM SchemaMigrations').all();
- assert.deepEqual(migrate(db).applied,['0014-voice-rooms.sql','0015-conversation-customization.sql','0016-customization-retention.sql']);
+ assert.deepEqual(migrate(db).applied,['0014-voice-rooms.sql','0015-conversation-customization.sql','0016-customization-retention.sql','0017-group-key-epochs.sql','0018-ai-usage.sql','0019-password-reset.sql','0020-ai-input-tpm.sql']);
  assert.deepEqual(db.prepare('SELECT * FROM Users').all(),before);assert.deepEqual(db.prepare('SELECT * FROM SchemaMigrations WHERE version<=13').all(),ledger);
  assert.equal(migrate(db).applied.length,0);assert.deepEqual(db.pragma('foreign_key_check'),[]);assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
  assert.throws(()=>db.prepare("DELETE FROM VoiceRooms WHERE room_id='lounge'").run(),/voice_room_retained/);
  assert.throws(()=>db.prepare("UPDATE VoiceRooms SET name='changed' WHERE room_id='lounge'").run(),/voice_room_immutable/);
- const isolated=new Database(':memory:');isolated.pragma('foreign_keys=ON');assert.equal(migrate(isolated).version,16);isolated.close();
+ const isolated=new Database(':memory:');isolated.pragma('foreign_keys=ON');assert.equal(migrate(isolated).version,20);isolated.close();
 });

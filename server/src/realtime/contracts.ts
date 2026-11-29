@@ -17,6 +17,7 @@
  * See docs/realtime-server-integration.md for the full handoff.
  */
 import type { MessageEnvelopeV2 } from '../e2ee/envelope.ts';
+import type { GroupMessageEnvelope } from '../e2ee/groupEnvelope.ts';
 import type { ClientEventName } from './protocol.ts';
 
 /** The authenticated identity bound to one connection. Never taken from client input. */
@@ -90,8 +91,19 @@ export interface ConnectionCredentials {
   readonly sessionToken: string;
   /** Session-bound CSRF token from `handshake.auth.csrfToken`, or `null` when the client sent none. */
   readonly csrfToken: string | null;
+  /**
+   * Optional OD-19 group-device possession proof from `handshake.auth.groupDevice`. Client-provided
+   * identifiers alone are not proof: the binder verifies the signature against the active device.
+   */
+  readonly groupDevice: GroupDeviceClaim | null;
   /** Direct peer address of the handshake (a trusted proxy when one is in front). For per-source rate budgets only. */
   readonly remoteAddress: string;
+}
+
+/** A group device id plus an Ed25519 signature over the canonical realtime proof statement. */
+export interface GroupDeviceClaim {
+  readonly groupDeviceKeyId: string;
+  readonly signature: string;
 }
 
 /** Authority that belongs to exactly one authenticated connection. */
@@ -102,6 +114,11 @@ export interface BoundConnection {
    * a logout or revocation stops writes even while the socket is still open.
    */
   readonly store: MessageStore;
+  /**
+   * Verified active group device bound to this connection, or `null` when the handshake carried no
+   * valid proof. Group realtime delivery requires a non-null value and a device that is still active.
+   */
+  readonly groupDeviceKeyId: string | null;
 }
 
 /**
@@ -133,7 +150,13 @@ export interface RealtimeAuthorizer {
    * membership, friendship, no block). Called immediately before every message delivery, so a
    * cached room grant is never the only authority. Return `false` to withhold delivery.
    */
-  canReceive?(actor: RealtimeActor, conversationId: string): Promise<boolean>;
+  canReceive?(actor: RealtimeActor, conversationId: string, groupDeviceKeyId?: string | null): Promise<boolean>;
+  /**
+   * Optional. Whether the group device bound to a connection is still active for the actor.
+   * Consulted on a device revocation so connections bound to the revoked device are closed promptly,
+   * in addition to the per-delivery `canReceive` check.
+   */
+  groupDeviceActive?(actor: RealtimeActor, groupDeviceKeyId: string): Promise<boolean>;
   /**
    * Optional. The conversation's current key epoch as seen by `actor`: the summary, `null` when no
    * epoch exists yet, or `undefined` when the actor may not read the conversation's key state.
@@ -152,7 +175,7 @@ export interface KeyEpochSummary {
 }
 
 /** Either wire envelope version. Realtime only transports it; it never decrypts or rewrites it. */
-export type AnyMessageEnvelope = MessageEnvelope | MessageEnvelopeV2;
+export type AnyMessageEnvelope = MessageEnvelope | MessageEnvelopeV2 | GroupMessageEnvelope;
 
 /** Version 1 AES-256-GCM metadata. Structure alone is not proof of multi-user E2EE. */
 export interface EncryptionEnvelope {

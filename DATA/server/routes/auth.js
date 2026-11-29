@@ -32,6 +32,17 @@ function createAuthRouter(service,middleware) {
         setCookie(res,config.sessionCookie,result.token,config.sessionTtlMs,config);
         res.json({user:result.user});
     });
+    router.post('/forgot-password',rate('forgot'),middleware.requireCsrf,json,async(req,res)=>{
+        // Always a generic 200: account existence, delivery outcome and timing are never exposed.
+        await service.requestPasswordReset(req.body);
+        res.status(200).json({status:'accepted'});
+    });
+    router.post('/reset-password',rate('reset'),middleware.requireCsrf,json,async(req,res)=>{
+        const result=await service.resetPassword(req.body);
+        clearCookie(res,config.sessionCookie,config);
+        clearCookie(res,config.preCookie,config);
+        res.status(200).json(result);
+    });
     router.get('/me',middleware.requireAuth,(req,res)=>res.json({user:req.auth.user}));
     router.post('/logout',rate('logout'),middleware.requireCsrf,(req,res)=>{
         if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)>0) {

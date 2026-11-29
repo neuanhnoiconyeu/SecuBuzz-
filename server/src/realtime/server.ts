@@ -10,6 +10,7 @@ import { resolveRealtimeConfig, type RealtimeServerOptions } from './config.ts';
 import type { AnyMessageEnvelope, KeyEpochSummary, PresencePreference } from './contracts.ts';
 import { EventGate, onceAck } from './eventGate.ts';
 import { parseMessageEnvelopeV2 } from '../e2ee/envelope.ts';
+import { parseGroupMessageEnvelope } from '../e2ee/groupEnvelope.ts';
 import { safeLog } from './logger.ts';
 import { MessageRouter } from './messages.ts';
 import { PresenceManager } from './presence.ts';
@@ -72,6 +73,12 @@ export interface RealtimeServerHandle {
   revokeSession(sessionId: string): number;
   /** Disconnects every connection of a user (suspension, deletion). */
   disconnectUser(userId: string): number;
+  /**
+   * Closes connections of `userId` whose bound group device is no longer active (device revocation).
+   * Per-delivery authorization still fails closed on its own; this makes revocation prompt.
+   * Returns the number of connections closed.
+   */
+  revalidateGroupDevices(userId: string): Promise<number>;
   /** Re-queries the authorizer for a connected user and applies grant, block and presence changes. */
   refreshUserAccess(userId: string): Promise<boolean>;
   /** Immediately removes one conversation grant from a connected user, without calling the authorizer. */
@@ -477,10 +484,14 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
     const parts = gate.split(connection, args, 'required');
     if (!parts) return;
     if (!gate.admit(connection, 'send')) return reply(parts.ack, errorAck('rate_limited'));
-    // A connection with a bound store is a real account: only the encrypted version-2 envelope is
-    // accepted. There is no version-1 fallback on such a connection.
+    // A connection with a bound store is a real account: only an encrypted version-2 (direct) or
+    // version-3 (group) envelope is accepted. There is no version-1 fallback on such a connection.
+    const version = typeof parts.body === 'object' && parts.body !== null && 'encryption' in parts.body
+      ? (parts.body as { encryption?: { version?: unknown } }).encryption?.version : undefined;
     const envelope: AnyMessageEnvelope | null = connection.store
-      ? parseMessageEnvelopeV2(parts.body, limits)
+      ? version === 3
+        ? parseGroupMessageEnvelope(parts.body)
+        : parseMessageEnvelopeV2(parts.body, limits)
       : parseMessageEnvelope(parts.body, limits);
     if (!envelope) {
       gate.invalid(connection, 'send_body');
@@ -542,6 +553,7 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
       connectedAt: now,
       buckets: createBuckets(config.rates, () => clock.nowMs()),
       store: grant.store,
+      groupDeviceKeyId: grant.groupDeviceKeyId,
       expiresAt: grant.expiresAt,
       expiryTimer: null,
       closed: false,
@@ -624,6 +636,28 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
       const connections = [...(registry.user(userId)?.connections ?? [])];
       for (const connection of connections) terminate(connection, 'user_disconnected');
       return connections.length;
+    },
+    async revalidateGroupDevices(userId) {
+      if (!isIdentifier(userId)) invalidArgument('userId');
+      const authorizer = config.authorizer;
+      if (!authorizer?.groupDeviceActive) return 0;
+      const bound = [...(registry.user(userId)?.connections ?? [])]
+        .filter((connection) => connection.groupDeviceKeyId !== null);
+      let closed = 0;
+      for (const connection of bound) {
+        if (connection.closed || connection.groupDeviceKeyId === null) continue;
+        let active: boolean;
+        try {
+          active = await authorizer.groupDeviceActive(connection.actor, connection.groupDeviceKeyId);
+        } catch {
+          // A failed check is not proof of revocation: leave the connection to the fail-closed
+          // per-delivery authorization instead of mass-disconnecting on a transient error.
+          safeLog(config.logger, 'warn', 'realtime.device.revalidation_failed', {});
+          continue;
+        }
+        if (!active) { terminate(connection, 'device_revoked'); closed += 1; }
+      }
+      return closed;
     },
     refreshUserAccess(userId) {
       if (!isIdentifier(userId)) invalidArgument('userId');

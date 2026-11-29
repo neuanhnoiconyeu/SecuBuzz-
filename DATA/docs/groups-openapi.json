@@ -4804,6 +4804,62 @@
         }
       }
     },
+    "/api/groups/{id}/keys": {
+      "get": {
+        "operationId": "G27",
+        "summary": "Authorized group key security state",
+        "responses": {
+          "200": { "description": "Current members, active group devices and current epoch.", "x-error-codes": ["SUCCESS"] },
+          "400": { "description": "Validation error.", "x-error-codes": ["VALIDATION_ERROR"] },
+          "401": { "description": "Session required.", "x-error-codes": ["UNAUTHENTICATED", "SESSION_EXPIRED"] },
+          "403": { "description": "Forbidden.", "x-error-codes": ["FORBIDDEN"] },
+          "404": { "description": "Not an active group member.", "x-error-codes": ["NOT_FOUND"] },
+          "413": { "description": "Payload too large.", "x-error-codes": ["PAYLOAD_TOO_LARGE"] },
+          "415": { "description": "Unsupported media type.", "x-error-codes": ["UNSUPPORTED_MEDIA_TYPE"] },
+          "429": { "description": "Rate limited.", "x-error-codes": ["RATE_LIMITED"] },
+          "500": { "description": "Internal error.", "x-error-codes": ["INTERNAL_ERROR"] },
+          "503": { "description": "Group messaging disabled or unavailable.", "x-error-codes": ["FEATURE_UNAVAILABLE", "SERVICE_UNAVAILABLE", "FEATURE_UNAVAILABLE"] }
+        }
+      }
+    },
+    "/api/groups/{id}/keys/epochs": {
+      "post": {
+        "operationId": "G28",
+        "summary": "Publish an X25519/Ed25519 group key epoch",
+        "responses": {
+          "200": { "description": "Authoritative epoch already present.", "x-error-codes": ["SUCCESS"] },
+          "201": { "description": "Epoch created.", "x-error-codes": ["SUCCESS"] },
+          "400": { "description": "Malformed epoch or invalid signature.", "x-error-codes": ["VALIDATION_ERROR", "KEY_PROOF_INVALID"] },
+          "401": { "description": "Session required.", "x-error-codes": ["UNAUTHENTICATED", "SESSION_EXPIRED"] },
+          "403": { "description": "Forbidden.", "x-error-codes": ["FORBIDDEN", "CSRF_INVALID", "RECIPIENT_KEYS_UNVERIFIED"] },
+          "404": { "description": "Not an active group member.", "x-error-codes": ["NOT_FOUND"] },
+          "413": { "description": "Payload too large.", "x-error-codes": ["PAYLOAD_TOO_LARGE"] },
+          "415": { "description": "Unsupported media type.", "x-error-codes": ["UNSUPPORTED_MEDIA_TYPE"] },
+          "409": { "description": "Recipient set or security state changed.", "x-error-codes": ["RECIPIENT_KEYS_CHANGED", "RECIPIENT_KEYS_UNAVAILABLE", "STALE_STATE"] },
+          "429": { "description": "Rate limited.", "x-error-codes": ["RATE_LIMITED"] },
+          "500": { "description": "Internal error.", "x-error-codes": ["INTERNAL_ERROR"] },
+          "503": { "description": "Group messaging disabled or unavailable.", "x-error-codes": ["FEATURE_UNAVAILABLE", "SERVICE_UNAVAILABLE", "FEATURE_UNAVAILABLE", "RECIPIENT_KEYS_UNAVAILABLE"] }
+        }
+      }
+    },
+    "/api/groups/{id}/keys/epochs/{keyId}": {
+      "get": {
+        "operationId": "G29",
+        "summary": "Retrieve one authorized group key epoch",
+        "responses": {
+          "200": { "description": "Epoch and its exact recipient wraps.", "x-error-codes": ["SUCCESS"] },
+          "401": { "description": "Session required.", "x-error-codes": ["UNAUTHENTICATED", "SESSION_EXPIRED"] },
+          "403": { "description": "Forbidden.", "x-error-codes": ["FORBIDDEN"] },
+          "400": { "description": "Validation error.", "x-error-codes": ["VALIDATION_ERROR"] },
+          "404": { "description": "Not an active group member or unknown epoch.", "x-error-codes": ["NOT_FOUND"] },
+          "413": { "description": "Payload too large.", "x-error-codes": ["PAYLOAD_TOO_LARGE"] },
+          "415": { "description": "Unsupported media type.", "x-error-codes": ["UNSUPPORTED_MEDIA_TYPE"] },
+          "429": { "description": "Rate limited.", "x-error-codes": ["RATE_LIMITED"] },
+          "500": { "description": "Internal error.", "x-error-codes": ["INTERNAL_ERROR"] },
+          "503": { "description": "Group messaging disabled or unavailable.", "x-error-codes": ["FEATURE_UNAVAILABLE", "SERVICE_UNAVAILABLE", "FEATURE_UNAVAILABLE"] }
+        }
+      }
+    },
     "/api/groups/{id}/messages": {
       "get": {
         "operationId": "G18",

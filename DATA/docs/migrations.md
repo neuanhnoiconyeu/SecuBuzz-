@@ -172,3 +172,20 @@ referential integrity before commit. Test this upgrade against a disposable
 backup before deploying; existing V2 primary Docker ledgers recorded `0013`–`0014`
 under pre-merge names before `0013-attachment-lifecycle.sql` landed on `main` and
 require cold-backup migration/rebuild planning before startup on merged code.
+
+
+## Local Phase A/G extensions (reconciled 0017-0019)
+
+The reconciliation preserves the published upstream 0014-0016 migrations unchanged. The three local
+additions are renumbered after them:
+
+| Migration | Purpose |
+| --- | --- |
+| `0017-group-key-epochs.sql` | OD-19 group key epochs and group-owned proof/wrap tables. Additive; does not change direct-message envelopes. Group messaging remains gated. |
+| `0018-ai-usage.sql` | Durable AI usage counters, concurrency leases and consent nonces. Stores no prompts, responses, provider credentials or consent secrets. |
+| `0019-password-reset.sql` | SHA-256 password-reset token digests with expiry/consumption state. No plaintext password or raw token is stored. |
+| `0020-ai-input-tpm.sql` | Additive durable AI input-token reservation/reconciliation columns and bounded quota-clock/invariant/preflight tables. Historical rows remain valid with NULL token fields; no prompt, response, credential or secret content is stored. |
+
+The runner still validates the entire contiguous history and checksums before applying anything. Existing
+local v16 ledgers that applied the pre-reconciliation local 0014-0016 names are not an ordinary v19
+upgrade path and must be rejected/restored separately.

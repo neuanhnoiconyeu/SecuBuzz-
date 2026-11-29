@@ -7,7 +7,7 @@ Current status (Phase 10C): local real-LiveKit voice and video transmission has 
 Use the existing default project and its existing named volumes:
 
 ```powershell
-Set-Location 'D:\Project\SecuBuzz-'
+Set-Location '<LOCAL_PATH>'
 node docker/init-livekit.cjs
 docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml up -d --wait --wait-timeout 180
 docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml ps

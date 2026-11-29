@@ -9,6 +9,10 @@ jest.setTimeout(20000);
 
 jest.mock('../livekitConnection', () => ({ ...jest.requireActual('../livekitConnection'), createSessionLiveKitConnection: jest.fn() }));
 
+const originalVoiceRoomsFlag = process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED;
+beforeAll(() => { process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED = 'true'; });
+afterAll(() => { if (originalVoiceRoomsFlag === undefined) delete process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED; else process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED = originalVoiceRoomsFlag; });
+
 function account() {
   return { mode: 'api', getCurrentUser: async () => voiceUser, login: jest.fn(), register: jest.fn(), logout: jest.fn().mockResolvedValue(undefined) } satisfies AuthService;
 }

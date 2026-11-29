@@ -42,7 +42,7 @@ Everything owned by another team is injected and fails closed. A remote failure 
 | `server/src/ai/validation.ts`, `privacy.ts`, `consent.ts` | Body parsing, privacy rules, disclosure, digest, consent tokens | Kiro |
 | `server/src/ai/usage.ts` | `AiUsageStore` contract, development memory store, Pacific day helpers, breaker | Kiro |
 | `server/src/ai/prompts.ts`, `gemini.ts` | Task instructions, Gemini adapter | Kiro |
-| `server/src/ai/service.ts`, `http.ts`, `index.ts` | Pipeline, HTTP handler, public entry (`secubuzz-realtime-server/ai`) | Kiro |
+| `server/src/ai/service.ts`, `http.ts`, `index.ts` | Pipeline, HTTP handler, public entry (`<APPLICATION_VOLUME>/ai`) | Kiro |
 | `server/test/ai/**` | Tests, fetch trap, fixtures, reusable store contract | Kiro |
 | `server/package.json` | `exports["./ai"]`, `ai:check-config` script | Kiro |
 | `server/.env.example`, `server/README.md` | Phase 9B settings and notes | Kiro |
@@ -72,7 +72,7 @@ Unchanged: `server/src/main.ts`, `server/src/index.ts`, `server/src/realtime/**`
 | `AI_TIMEOUT_MS` | 1,000–14,000 (below the client's 15 s) | 12,000 |
 | `AI_QUOTA_SCOPE` | One identifier per Google Cloud project | `default` |
 | `AI_ALLOWED_ORIGINS` | Exact origins, comma-separated | none (every request refused) |
-| `AI_SESSION_COOKIE` | Cookie name | `secubuzz_session` |
+| `AI_SESSION_COOKIE` | Cookie name | `<APPLICATION_VOLUME>` |
 | `AI_CONSENT_SECRET` | 32–512 characters, shared by all API processes | random per process; required in production when enabled |
 | `AI_LOCAL_DEV_MEMORY_QUOTA` | `true` outside production only | off |
 
@@ -157,7 +157,7 @@ The client shows, before the unchecked checkbox:
 
 > This request sends the submitted text to Google Gemini for processing. Free-tier data may be used by Google to improve its products, and human reviewers may read it. Do not submit private messages, passwords, or confidential information.
 
-On submit (after the tick), the client computes `base64url(SHA-256(JSON.stringify(["secubuzz-ai-consent-v1", task, input, tone ?? null, targetLanguage ?? null, conversationId ?? null])))` and asks `/api/ai/consent` for a token. The token is an HMAC over the session binding, the digest, the disclosure version `gemini-free-tier-2026-11-v1`, issue and expiry times (60 s) and a random nonce. `/api/ai/requests` recomputes the digest, verifies every field and consumes the nonce once in the usage store. A token cannot be replayed, used by another session, used for other text or used after the disclosure changes. The tick is consumed by each submission, so a retry needs a new tick and a new token.
+On submit (after the tick), the client computes `base64url(SHA-256(JSON.stringify(["<APPLICATION_VOLUME>", task, input, tone ?? null, targetLanguage ?? null, conversationId ?? null])))` and asks `/api/ai/consent` for a token. The token is an HMAC over the session binding, the digest, the disclosure version `gemini-free-tier-2026-11-v1`, issue and expiry times (60 s) and a random nonce. `/api/ai/requests` recomputes the digest, verifies every field and consumes the nonce once in the usage store. A token cannot be replayed, used by another session, used for other text or used after the disclosure changes. The tick is consumed by each submission, so a retry needs a new tick and a new token.
 
 The server cannot prove a person ticked the box. It proves that each request was preceded by an explicit, separate consent step for that exact text and disclosure, from the same authenticated session, within 60 seconds.
 
@@ -183,7 +183,7 @@ Avast Web/Mail Shield on this machine intercepts HTTPS and re-signs certificates
 
 - `createAIProvider(isDemoSession)` returns the demo provider for development demo sessions, `RemoteAIProvider` only when the session is not a demo and `NEXT_PUBLIC_AUTH_MODE=api`, `NEXT_PUBLIC_AUTH_API_READY=true` and `NEXT_PUBLIC_AI_REMOTE_READY=true`, and the unavailable provider otherwise. Remote mode is allowed in production builds; the demo never is.
 - Today `AuthenticatedWorkspace` mounts Messenger only for demo sessions, so remote mode cannot appear in the app until the real-account workspace is integrated.
-- `RemoteAIProvider` sends `POST` with `credentials: 'same-origin'`, `mode: 'same-origin'`, `redirect: 'error'`, `cache: 'no-store'` and the CSRF token from `meta[name="secubuzz-csrf-token"]`; without a token it fails closed before any request.
+- `RemoteAIProvider` sends `POST` with `credentials: 'same-origin'`, `mode: 'same-origin'`, `redirect: 'error'`, `cache: 'no-store'` and the CSRF token from `meta[name="<APPLICATION_VOLUME>"]`; without a token it fails closed before any request.
 - Phase 9A behavior is unchanged: one active request, per-request consent, cancel, 15-second deadline, three manual attempts, no automatic retry, memory-only history.
 - New client error codes: `privacy_restricted`, `rate_limited`, `quota_exhausted`, `provider_unavailable`, `auth_required`, `declined`. Retryable: `timeout`, `request_failed`, `rate_limited`, `provider_unavailable`.
 
@@ -251,11 +251,11 @@ Do not change `AI_REMOTE_ENABLED` until section 17 is complete.
 1. The Database Team's API server mounts the handler before any body parser:
 
    ```js
-   import { createAiHttpHandler, loadAiConfig } from 'secubuzz-realtime-server/ai';
+   import { createAiHttpHandler, loadAiConfig } from '<APPLICATION_VOLUME>/ai';
    app.use('/api/ai', createAiHttpHandler({ config: loadAiConfig(process.env), sessionResolver, csrfVerifier, usageStore }));
    ```
 
-2. The page serves `<meta name="secubuzz-csrf-token">` for the session, and the CSRF verifier accepts only that token.
+2. The page serves `<meta name="<APPLICATION_VOLUME>">` for the session, and the CSRF verifier accepts only that token.
 3. A durable `AiUsageStore` passes `usageStoreContract` (section 18) and is shared by every process.
 4. `AI_PROJECT_RPM` and `AI_PROJECT_RPD` are copied from the AI Studio rate-limit page for this project and model.
 5. The Google Cloud project has no active billing account (checked in AI Studio and Cloud Billing).
@@ -267,7 +267,7 @@ Do not change `AI_REMOTE_ENABLED` until section 17 is complete.
 ## 18. Database Team handoff
 
 - **SessionResolver** (existing realtime contract). For AI requests the handler passes the session cookie value, the allowlisted `Origin` of the POST, the peer address, user agent, `secure` (TLS on the socket) and the receive time. Return `invalid` for unknown, revoked or foreign tokens. The same resolver serves realtime and AI.
-- **AiCsrfVerifier**: `verify({ sessionId, userId, token }) → boolean`, `true` only for the token issued to that session. The client already reads `meta[name="secubuzz-csrf-token"]` and sends `X-CSRF-Token`, as the auth adapter does.
+- **AiCsrfVerifier**: `verify({ sessionId, userId, token }) → boolean`, `true` only for the token issued to that session. The client already reads `meta[name="<APPLICATION_VOLUME>"]` and sends `X-CSRF-Token`, as the auth adapter does.
 - **AiUsageStore** (`kind: 'durable'`):
   - `reserve` is one atomic step across processes and restarts. It ignores expired leases, refuses if the user holds a lease or the scope holds `maxConcurrentPerScope`, checks user and scope counts for the Pacific day and the last 60 seconds, then records the lease and increments every count. Refusals change nothing.
   - `release` deletes the lease; counts are never decremented.

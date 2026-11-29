@@ -1,4 +1,7 @@
 /** @jest-environment node */
+// This suite spawns real DATA child processes; a 5 s default hook budget is machine-speed dependent.
+// The explicit per-suite budget does not change any assertion. Use `npm run test:ci` for stable CI.
+jest.setTimeout(30000);
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';

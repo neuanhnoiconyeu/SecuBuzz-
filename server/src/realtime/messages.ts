@@ -11,6 +11,7 @@ import type { Connection, ConnectionRegistry } from './registry.ts';
 import { conversationRoom } from './rooms.ts';
 import { envelopeFingerprint, parseKeyVerification, parseStoreOutcome } from './validation.ts';
 import { envelopeV2Fingerprint, type MessageEnvelopeV2 } from '../e2ee/envelope.ts';
+import { groupEnvelopeFingerprint, type GroupMessageEnvelope } from '../e2ee/groupEnvelope.ts';
 
 /** The part of a namespace adapter needed for per-recipient fan-out. */
 export interface RoomMembership {
@@ -38,6 +39,7 @@ function freezeEnvelope(envelope: AnyMessageEnvelope): AnyMessageEnvelope {
 
 /** The canonical fingerprint for the envelope's own version. */
 export function fingerprintOf(envelope: AnyMessageEnvelope): string {
+  if (envelope.encryption.version === 3) return groupEnvelopeFingerprint(envelope as GroupMessageEnvelope);
   return envelope.encryption.version === 2
     ? envelopeV2Fingerprint(envelope as MessageEnvelopeV2)
     : envelopeFingerprint(envelope as Parameters<typeof envelopeFingerprint>[0]);

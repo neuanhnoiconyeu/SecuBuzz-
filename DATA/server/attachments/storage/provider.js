@@ -1,4 +1,4 @@
-﻿const { randomBytes } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
 const STORAGE_KEY_PATTERN = /^[a-z0-9]{32,128}$/;
 const STORAGE_ERROR_CODES = Object.freeze(['STORAGE_KEY','STORAGE_EXISTS','STORAGE_SIZE','STORAGE_MISSING','STORAGE_IO']);
 class StorageError extends Error {

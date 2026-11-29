@@ -57,7 +57,7 @@ Read in full: [A1/A2 review](security-findings-a1-a2.md) and the historical
 
 | Existing boundary | Relevant behavior |
 | --- | --- |
-| [storage.ts](../client/src/security/e2ee/storage.ts) | Database `secubuzz-e2ee-v1`, IndexedDB version 1; `records` and `nonces`. Legacy watermark stores only revision/hash/deleted under an alias. |
+| [storage.ts](../client/src/security/e2ee/storage.ts) | Database `<APPLICATION_VOLUME>`, IndexedDB version 1; `records` and `nonces`. Legacy watermark stores only revision/hash/deleted under an alias. |
 | [protocol.ts](../client/src/security/e2ee/protocol.ts), [messages.ts](../client/src/security/e2ee/messages.ts) | Original header identity is AEAD AAD. Existing exact parsing, nonce reservation and non-extractable keys remain required. |
 | [edits.ts](../client/src/security/e2ee/edits.ts), [shared revision contract](../shared/messageRevisions.ts) | Original fingerprint plus a bounded signed proof chain; store observation follows crypto verification. |
 | [session.ts](../client/src/security/e2ee/session.ts) | History records alias-keyed tombstones; A2's cache helper reads the same alias-keyed record. |
@@ -114,7 +114,7 @@ aliases require reconciliation; none may bypass the logical watermark lookup.
 
 ## 4. Proposed additive browser contract
 
-Keep database **name** `secubuzz-e2ee-v1`; propose IndexedDB **version 2**. Do not
+Keep database **name** `<APPLICATION_VOLUME>`; propose IndexedDB **version 2**. Do not
 create a replacement key database. Leave device keys, enrolled markers, epochs,
 trust records, nonce reservations, pending sends and pending edits in place.
 

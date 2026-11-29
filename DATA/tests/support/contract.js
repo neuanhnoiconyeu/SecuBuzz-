@@ -31,7 +31,11 @@ const definitions = [
     ['G23','PUT','/:id/read-position','member',[200],'any',['position'],[[404,'NOT_FOUND'],[409,'CONFLICT']]],
     ['G24','POST','/:id/messages/:messageId/receipts','member',[201,200],'any',['status'],[[404,'NOT_FOUND'],[409,'CONFLICT']]],
     ['G25','GET','/:id/messages/:messageId/receipts','member',[],'any',[],[[404,'NOT_FOUND']]],
-    ['G26','GET','/feature-status','any',[200],'any',[],[]]
+    ['G26','GET','/feature-status','any',[200],'any',[],[]],
+    ['G27','GET','/:id/keys','member',[200],'any',[],[[404,'NOT_FOUND'],[503,'FEATURE_UNAVAILABLE']]],
+    ['G28','POST','/:id/keys/epochs','member',[201,200],'any',['keyId','epoch','previousKeyId','membershipRevision','deviceSetDigest','creatorGroupDeviceKeyId','createdAt','wraps','signature'],
+        [[400,'KEY_PROOF_INVALID'],[403,'RECIPIENT_KEYS_UNVERIFIED'],[404,'NOT_FOUND'],[409,'RECIPIENT_KEYS_CHANGED'],[409,'RECIPIENT_KEYS_UNAVAILABLE'],[409,'STALE_STATE'],[503,'FEATURE_UNAVAILABLE'],[503,'RECIPIENT_KEYS_UNAVAILABLE']]],
+    ['G29','GET','/:id/keys/epochs/:keyId','member',[200],'any',[],[[404,'NOT_FOUND'],[503,'FEATURE_UNAVAILABLE']]]
 ];
 const freeze = value => { if(value && typeof value==='object') { Object.values(value).forEach(freeze); Object.freeze(value); } return value; };
 const CONTRACT = freeze(definitions.map(([id,method,path,minimumRole,success,scope,requestFields,extra]) => ({

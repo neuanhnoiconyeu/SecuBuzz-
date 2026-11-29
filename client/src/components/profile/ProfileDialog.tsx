@@ -174,6 +174,18 @@ export function ProfileDialog({
 
   const presenceLabel = PRESENCE_OPTIONS.find((option) => option.value === profile?.presencePreference)?.label ?? 'Available';
 
+  const goToSettingsSection = (id: string) => {
+    if (typeof document === 'undefined') return;
+    const target = document.getElementById(id);
+    if (!target) return;
+    try {
+      target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    } catch {
+      /* jsdom and older engines may not implement scrollIntoView options. */
+    }
+    target.focus?.();
+  };
+
   return (
     <Dialog
       open={open}
@@ -282,74 +294,86 @@ export function ProfileDialog({
               <span className="ui-field-message">PNG, JPEG, or WebP up to 2 MB. Falls back to your chosen look or initials when removed.</span>
             </div>
           )}
-          <TextInput
-            ref={nameInputRef}
-            id="profile-display-name"
-            label="Display name"
-            value={draft.displayName}
-            onChange={(event) => changeField('displayName', event.target.value)}
-            required
-            disabled={busy}
-            autoComplete="nickname"
-            hint={`Required. Up to ${DISPLAY_NAME_MAX_LENGTH} characters.`}
-            {...(errors.displayName ? { error: errors.displayName } : {})}
-          />
-          <TextInput
-            ref={statusInputRef}
-            id="profile-status-message"
-            label="Status message"
-            value={draft.statusMessage}
-            onChange={(event) => changeField('statusMessage', event.target.value)}
-            disabled={busy}
-            hint={`Optional. Up to ${STATUS_MESSAGE_MAX_LENGTH} characters.`}
-            {...(errors.statusMessage ? { error: errors.statusMessage } : {})}
-          />
 
-          <fieldset className="profile-avatar-field" disabled={busy} aria-describedby={errors.avatar ? 'profile-avatar-error' : 'profile-avatar-hint'}>
-            <legend>Avatar</legend>
-            <p className="ui-field-message" id="profile-avatar-hint">{remote ? 'Choose a built-in avatar for your account.' : 'Choose a look for your local profile.'}</p>
-            <div className="profile-avatar-options">
-              {PROFILE_AVATARS.map((preset, index) => (
-                <label className={`profile-avatar-option ${draft.avatar === preset.id ? 'is-selected' : ''}`} key={preset.id}>
-                  <input
-                    ref={index === 0 ? firstAvatarRef : undefined}
-                    type="radio"
-                    name="profile-avatar"
-                    value={preset.id}
-                    checked={draft.avatar === preset.id}
-                    onChange={() => changeField('avatar', preset.id as ProfileAvatarId)}
-                    aria-label={preset.label}
-                    aria-describedby={errors.avatar ? 'profile-avatar-error' : 'profile-avatar-hint'}
-                  />
-                  {draft.avatar === preset.id && (
-                    <span className="profile-avatar-selection-check" aria-hidden="true"><Check size={12} /></span>
-                  )}
-                  <ProfileAvatar displayName={draft.displayName || 'Your profile'} avatar={preset.id} />
-                  <span className="profile-avatar-label">{preset.label}</span>
-                </label>
-              ))}
+          <section className="profile-edit-section" aria-labelledby="profile-edit-identity">
+            <h4 id="profile-edit-identity">Identity</h4>
+            <div className="profile-edit-grid">
+              <TextInput
+                ref={nameInputRef}
+                id="profile-display-name"
+                label="Display name"
+                value={draft.displayName}
+                onChange={(event) => changeField('displayName', event.target.value)}
+                required
+                disabled={busy}
+                autoComplete="nickname"
+                hint={`Required. Up to ${DISPLAY_NAME_MAX_LENGTH} characters.`}
+                {...(errors.displayName ? { error: errors.displayName } : {})}
+              />
+              <TextInput
+                ref={statusInputRef}
+                id="profile-status-message"
+                label="Status message"
+                value={draft.statusMessage}
+                onChange={(event) => changeField('statusMessage', event.target.value)}
+                disabled={busy}
+                hint={`Optional. Up to ${STATUS_MESSAGE_MAX_LENGTH} characters.`}
+                {...(errors.statusMessage ? { error: errors.statusMessage } : {})}
+              />
             </div>
-            {errors.avatar && <p className="profile-field-error" id="profile-avatar-error">{errors.avatar}</p>}
-          </fieldset>
+          </section>
 
-          <div className="ui-field profile-presence-field">
-            <label className="ui-field-label" htmlFor="profile-presence">Presence preference</label>
-            <select
-              ref={presenceRef}
-              id="profile-presence"
-              className="ui-input"
-              value={draft.presencePreference}
-              onChange={(event) => changeField('presencePreference', event.target.value as PresencePreference)}
-              disabled={busy}
-              aria-invalid={Boolean(errors.presencePreference)}
-              aria-describedby={errors.presencePreference ? 'profile-presence-error' : 'profile-presence-hint'}
-            >
-              {PRESENCE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-            {errors.presencePreference
-              ? <p className="profile-field-error" id="profile-presence-error">{errors.presencePreference}</p>
-              : <p className="ui-field-message" id="profile-presence-hint">{remote ? 'Saved preference only. Live presence is not available.' : 'Local preference only. It is not broadcast to other users.'}</p>}
-          </div>
+          <section className="profile-edit-section" aria-labelledby="profile-edit-avatar">
+            <h4 id="profile-edit-avatar">Avatar</h4>
+            <fieldset className="profile-avatar-field" disabled={busy} aria-describedby={errors.avatar ? 'profile-avatar-error' : 'profile-avatar-hint'}>
+              <legend className="sr-only">Avatar</legend>
+              <p className="ui-field-message" id="profile-avatar-hint">{remote ? 'Choose a built-in avatar for your account.' : 'Choose a look for your local profile.'}</p>
+              <div className="profile-avatar-options">
+                {PROFILE_AVATARS.map((preset, index) => (
+                  <label className={`profile-avatar-option ${draft.avatar === preset.id ? 'is-selected' : ''}`} key={preset.id}>
+                    <input
+                      ref={index === 0 ? firstAvatarRef : undefined}
+                      type="radio"
+                      name="profile-avatar"
+                      value={preset.id}
+                      checked={draft.avatar === preset.id}
+                      onChange={() => changeField('avatar', preset.id as ProfileAvatarId)}
+                      aria-label={preset.label}
+                      aria-describedby={errors.avatar ? 'profile-avatar-error' : 'profile-avatar-hint'}
+                    />
+                    {draft.avatar === preset.id && (
+                      <span className="profile-avatar-selection-check" aria-hidden="true"><Check size={12} /></span>
+                    )}
+                    <ProfileAvatar displayName={draft.displayName || 'Your profile'} avatar={preset.id} />
+                    <span className="profile-avatar-label">{preset.label}</span>
+                  </label>
+                ))}
+              </div>
+              {errors.avatar && <p className="profile-field-error" id="profile-avatar-error">{errors.avatar}</p>}
+            </fieldset>
+          </section>
+
+          <section className="profile-edit-section" aria-labelledby="profile-edit-presence">
+            <h4 id="profile-edit-presence">Presence</h4>
+            <div className="ui-field profile-presence-field">
+              <label className="ui-field-label" htmlFor="profile-presence">Presence preference</label>
+              <select
+                ref={presenceRef}
+                id="profile-presence"
+                className="ui-input"
+                value={draft.presencePreference}
+                onChange={(event) => changeField('presencePreference', event.target.value as PresencePreference)}
+                disabled={busy}
+                aria-invalid={Boolean(errors.presencePreference)}
+                aria-describedby={errors.presencePreference ? 'profile-presence-error' : 'profile-presence-hint'}
+              >
+                {PRESENCE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+              {errors.presencePreference
+                ? <p className="profile-field-error" id="profile-presence-error">{errors.presencePreference}</p>
+                : <p className="ui-field-message" id="profile-presence-hint">{remote ? 'Saved preference only. Live presence is not available.' : 'Local preference only. It is not broadcast to other users.'}</p>}
+            </div>
+          </section>
 
           {saveError && <p className="profile-save-error" role="alert">{error ?? saveError}</p>}
           <p className="profile-local-note">{remote ? 'Changes are saved to your account after server confirmation.' : 'Changes stay in this page and reset on refresh.'}</p>
@@ -357,29 +381,58 @@ export function ProfileDialog({
       ) : (
         <div className="profile-view">
           {logoutError && <p className="profile-save-error" role="alert">{logoutError}</p>}
-          <div className="profile-summary">
-            <ProfileAvatar displayName={profile.displayName} avatar={profile.avatar} avatarUrl={profile.avatarUrl ?? null} size="lg" />
-            <div className="profile-summary-identity">
-              <h3 className="display-heading display-heading--section">{profile.displayName}</h3>
-              <p className="profile-username">@{profile.username}</p>
-              <Badge status="info">{remote ? 'Registered account' : 'Local demo identity'}</Badge>
+          <div className="profile-settings-layout">
+            <nav className="profile-settings-nav" aria-label="Settings sections">
+              <button type="button" onClick={() => goToSettingsSection('profile-section-identity')}>Profile</button>
+              <button type="button" onClick={() => goToSettingsSection('profile-section-appearance')}>Appearance</button>
+              <button type="button" onClick={() => goToSettingsSection('profile-section-accessibility')}>Accessibility</button>
+              <button type="button" onClick={() => goToSettingsSection('profile-section-account')}>Account</button>
+            </nav>
+            <div className="profile-settings-content">
+              <section id="profile-section-identity" className="profile-settings-section" tabIndex={-1} aria-labelledby="profile-section-identity-title">
+                <h4 id="profile-section-identity-title" className="profile-settings-heading">Profile</h4>
+                <div className="profile-summary">
+                  <ProfileAvatar displayName={profile.displayName} avatar={profile.avatar} avatarUrl={profile.avatarUrl ?? null} size="lg" />
+                  <div className="profile-summary-identity">
+                    <h3 className="display-heading display-heading--section">{profile.displayName}</h3>
+                    <p className="profile-username">@{profile.username}</p>
+                    <Badge status="info">{remote ? 'Registered account' : 'Local demo identity'}</Badge>
+                  </div>
+                </div>
+                <div className="profile-status">
+                  <p className="profile-section-label">Status message</p>
+                  <p className="profile-status-message">{profile.statusMessage || 'No status message yet.'}</p>
+                </div>
+                <p className="profile-local-note">{remote ? 'Your status message and presence preference are private.' : 'This is a demo identity, not a registered account. Profile changes reset on refresh.'}</p>
+              </section>
+
+              <section id="profile-section-appearance" className="profile-settings-section" tabIndex={-1} aria-labelledby="profile-section-appearance-title">
+                <h4 id="profile-section-appearance-title" className="profile-settings-heading">Appearance</h4>
+                <AppearanceSelector />
+              </section>
+
+              <section id="profile-section-accessibility" className="profile-settings-section" tabIndex={-1} aria-labelledby="profile-section-accessibility-title">
+                <h4 id="profile-section-accessibility-title" className="profile-settings-heading">Accessibility</h4>
+                <div className="profile-accessibility">
+                  <p>Follows your device&apos;s reduced-motion and theme settings. Keyboard focus stays visible in both themes.</p>
+                </div>
+              </section>
+
+              <section id="profile-section-account" className="profile-settings-section" tabIndex={-1} aria-labelledby="profile-section-account-title">
+                <h4 id="profile-section-account-title" className="profile-settings-heading">Account</h4>
+                <dl className="profile-details">
+                  <div><dt>{remote ? 'Username' : 'Demo username'}</dt><dd>@{profile.username}</dd></div>
+                  <div><dt>User ID</dt><dd><code>{profile.id}</code></dd></div>
+                  <div><dt>Presence preference</dt><dd className="profile-presence">
+                    <span className="profile-presence-value" data-presence={profile.presencePreference}>
+                      <span className="profile-presence-dot" aria-hidden="true" />{presenceLabel}
+                    </span> <span>{remote ? '(saved preference; not live presence)' : '(local)'}</span>
+                  </dd></div>
+                </dl>
+                <p className="profile-local-note">{remote ? 'Your profile is saved to your account. Live presence is not available.' : 'Your presence preference is not broadcast.'}</p>
+              </section>
             </div>
           </div>
-          <div className="profile-status">
-            <p className="profile-section-label">Status message</p>
-            <p className="profile-status-message">{profile.statusMessage || 'No status message yet.'}</p>
-          </div>
-          <dl className="profile-details">
-            <div><dt>{remote ? 'Username' : 'Demo username'}</dt><dd>@{profile.username}</dd></div>
-            <div><dt>User ID</dt><dd><code>{profile.id}</code></dd></div>
-            <div><dt>Presence preference</dt><dd className="profile-presence">
-              <span className="profile-presence-value" data-presence={profile.presencePreference}>
-                <span className="profile-presence-dot" aria-hidden="true" />{presenceLabel}
-              </span> <span>{remote ? '(saved preference; not live presence)' : '(local)'}</span>
-            </dd></div>
-          </dl>
-          <p className="profile-local-note">{remote ? 'Your profile is saved to your account. Your status message and presence preference are private. Live presence is not available.' : 'This is a demo identity, not a registered account. Profile changes reset on refresh. Your presence preference is not broadcast.'}</p>
-          <AppearanceSelector />
         </div>
       )}
     </Dialog>

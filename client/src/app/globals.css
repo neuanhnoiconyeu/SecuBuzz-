@@ -272,6 +272,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .retro-label { color: var(--color-brand); font-family: var(--font-family-retro); font-size: var(--type-caption-size); line-height: 1.8; }
 
 .messenger-security-section { grid-column: 1 / -1; grid-row: 3; display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 0; overflow-y: auto; gap: 1.5rem; padding: clamp(1.5rem, 5vw, 3.5rem); background: var(--color-chat); }
+.messenger-groups-section, .messenger-files-section { grid-column: 1 / -1; grid-row: 3; min-width: 0; min-height: 0; overflow-y: auto; background: var(--color-chat); }
+.messenger-groups-section[hidden], .messenger-files-section[hidden] { display: none; }
 .security-page-heading, .security-status-panel { width: min(100%, 48rem); }
 .security-page-heading h1 { margin: 0.25rem 0; }
 .security-page-heading > p:last-child { margin: 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
@@ -691,6 +693,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .messenger-navigation-brand:hover .brand-logo-artwork { transform: translateY(-1px); }
 }
 
+/* Native cursors are kept for usability and to avoid a broken global asset
+   request. Interactive controls already expose their own pointer cursor. */
 :root {
   --cursor-app: default;
 }

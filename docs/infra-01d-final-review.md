@@ -34,7 +34,7 @@ Docker build contexts; this PR does not introduce or modify database files.
   frontend. Only `127.0.0.1:3001` is published. The frontend shares the backend's
   network namespace and proxies to its loopback port 5000.
 - Both Dockerfiles pin Node 24.20.0 Bookworm slim to
-  `sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e`.
+  `sha256:[snapshot digest withheld]`.
   Separate Linux `npm ci` installs use unchanged client/server/DATA lockfiles.
   Native dependencies load and operate in Linux; compiler fallback is installed.
   Debian repositories/prebuild availability remain external inputs, so this is
