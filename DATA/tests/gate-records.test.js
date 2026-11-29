@@ -85,7 +85,7 @@ test('T-6B-49: attachment environment example stays off and requires explicit po
     assert.doesNotMatch(gates,/^## GR-DB6-ACCEPTANCE-.*APPROVED/m);
 });
 
-test('T-5C-48: committed environment and Docker examples never enable a switch or premature client flag', () => {
+test('T-5C-48: defaults keep Group Messaging off and only the restricted local overlay may enable it', () => {
     if (process.env.SECUBUZZ_DOCKER_VALIDATION === 'true') {
         assert.deepEqual(rootDockerFiles(), [], 'Validation_Runner image intentionally contains no root Docker files');
         return;
@@ -94,11 +94,16 @@ test('T-5C-48: committed environment and Docker examples never enable a switch o
     assert.ok(files.includes('compose.yaml'), 'host context includes the root Compose file');
     assert.ok(files.includes(path.join('docker','compose.env.example.yaml')), 'host context includes the Docker environment example');
     const approvedGroupManagementFile = path.join('docker','submission.env.example');
+    const restrictedLocalGroupMessagingOverlay = 'compose.group-messaging.yaml';
+    assert.ok(files.includes(restrictedLocalGroupMessagingOverlay), 'host context includes the separately reviewed local-only overlay');
+    const enabledGroupMessagingFiles = [];
     for (const relative of files) {
         const source = fs.readFileSync(path.join(ROOT, relative), 'utf8');
+        if (/(?:^|\s)GROUP_MESSAGING_ENABLED\s*[:=]\s*['"]?true(?:['"]|\s|$)/im.test(source))
+            enabledGroupMessagingFiles.push(relative);
         if (relative === 'compose.yaml') {
             // Owner-approved restricted-MVP Group Management is active in the authoritative
-            // Compose file; group messaging and attachments remain explicitly disabled.
+            // base Compose file. Group Messaging stays off unless the local-only overlay is selected.
             assert.match(source, /^      GROUPS_API_ENABLED: "true"$/m, `${relative}: group management is explicitly enabled`);
             assert.match(source, /^      GROUP_MESSAGING_ENABLED: "false"$/m, `${relative}: group messaging stays off`);
             assert.match(source, /^      GROUP_MAX_MEMBERS: "50"$/m, `${relative}: member limit`);
@@ -108,6 +113,22 @@ test('T-5C-48: committed environment and Docker examples never enable a switch o
             assert.doesNotMatch(source, /^      ATTACHMENTS_API_GATE_RECORD=[^\r\n]+/m, `${relative}: no attachment gate record`);
             assert.doesNotMatch(source, /(?:^|\s)NEXT_PUBLIC_(?:ATTACHMENT_API_READY|GROUPS_UI_READY)\s*[:=]\s*['"]?true(?:['"]|\s|$)/im,
                 `${relative}: client readiness stays false`);
+            continue;
+        }
+        if (relative === restrictedLocalGroupMessagingOverlay) {
+            assert.match(source, /^# Restricted local MVP Group Messaging overlay\.$/m, `${relative}: scope is explicitly local`);
+            assert.match(source, /^# Scope: functional local hackathon demonstration only; not public-release approval\.$/m,
+                `${relative}: local authorization does not approve public release`);
+            const effectiveConfiguration = source.split(/\r?\n/)
+                .map(line => line.trimEnd())
+                .filter(line => line.trim() && !line.trimStart().startsWith('#'));
+            assert.deepEqual(effectiveConfiguration, [
+                'services:',
+                '  backend:',
+                '    environment:',
+                '      GROUP_MESSAGING_ENABLED: "true"',
+                '      GROUP_MESSAGING_GATE_RECORD: GR-GROUP-MESSAGING-LOCAL-MVP-20261128'
+            ], `${relative}: overlay only applies its local server gate; no public ports or production settings`);
             continue;
         }
         if (relative === approvedGroupManagementFile) {
@@ -131,6 +152,8 @@ test('T-5C-48: committed environment and Docker examples never enable a switch o
         assert.doesNotMatch(source, /(?:^|\s)NEXT_PUBLIC_ATTACHMENT_API_READY\s*[:=]\s*['"]?true(?:['"]|\s|$)/im,
             `${relative}: attachment client readiness stays false`);
     }
+    assert.deepEqual(enabledGroupMessagingFiles, [restrictedLocalGroupMessagingOverlay],
+        'only the dedicated restricted-local overlay may enable Group Messaging; public/default/production examples remain disabled');
     for(const relative of ['compose.yaml',path.join('docker','compose.env.example.yaml')]) {
         const source=fs.readFileSync(path.join(ROOT,relative),'utf8');
         assert.match(source,/ATTACHMENT_STORAGE_DIR:\s*\/var\/lib\/secubuzz\/attachments/,`${relative}: reserved private storage root`);
