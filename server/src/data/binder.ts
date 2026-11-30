@@ -17,18 +17,19 @@ import { dataContext, dataErrorCode, type DataApplication, type DataContext } fr
  * methods that `bindStore` exposes. A socket write must be charged too, or opening several sockets
  * would multiply the budget DATA grants a user. An exhausted budget throws DATA's own `RATE_LIMITED`.
  */
-function metered(store: MessageStore, application: DataApplication, context: DataContext, source: string): MessageStore {
-  const { messaging } = application;
+interface Rate { rate(operation: 'submit' | 'read', context: DataContext, source: string): void }
+
+function metered(store: MessageStore, owner: Rate, context: DataContext, source: string): MessageStore {
   return {
     findMessage(conversationId: string, messageId: string): Promise<StoredMessageRef | null> {
       return store.findMessage(conversationId, messageId);
     },
     async recordReceipt(receipt: ReceiptRecord): Promise<ReceiptOutcome> {
-      messaging.rate('read', context, source);
+      owner.rate('read', context, source);
       return store.recordReceipt(receipt);
     },
     async storeMessage(request: StoreMessageRequest): Promise<StoreMessageOutcome> {
-      messaging.rate('submit', context, source);
+      owner.rate('submit', context, source);
       return store.storeMessage(request);
     },
   };
@@ -61,8 +62,44 @@ export function createDataConnectionBinder(application: DataApplication): Connec
       const session = proof as { sessionId?: unknown; userId?: unknown };
       if (session.sessionId !== actor.sessionId || session.userId !== actor.userId) return null;
       const context = dataContext(actor);
-      const store = application.messaging.bindStore(context, proof as Parameters<DataApplication['messaging']['bindStore']>[1]);
-      return { store: metered(store, application, context, credentials.remoteAddress || 'unknown') };
+      // OD-19: a handshake may carry a group-device possession proof. It is verified by DATA's group
+      // key service against the active device directory and the just-validated CSRF challenge; a
+      // provided-but-invalid claim rejects the handshake rather than degrading to user-only access.
+      let groupDeviceKeyId: string | null = null;
+      if (credentials.groupDevice) {
+        const groupKeys = application.groupKeys;
+        if (!groupKeys || typeof groupKeys.realtimeDevice !== 'function' || credentials.csrfToken === null) return null;
+        const verified = groupKeys.realtimeDevice(context, proof as Parameters<NonNullable<DataApplication['groupKeys']>['realtimeDevice']>[1], {
+          groupDeviceKeyId: credentials.groupDevice.groupDeviceKeyId,
+          signature: credentials.groupDevice.signature,
+          csrfToken: credentials.csrfToken,
+        });
+        if (!verified || typeof verified.groupDeviceKeyId !== 'string') return null;
+        groupDeviceKeyId = verified.groupDeviceKeyId;
+      }
+      const source = credentials.remoteAddress || 'unknown';
+      const direct = metered(application.messaging.bindStore(context,
+        proof as Parameters<DataApplication['messaging']['bindStore']>[1]), application.messaging, context, source);
+      const groups = application.groupMessages;
+      if (!groups) return { store: direct, groupDeviceKeyId };
+      const group = metered(groups.bindStore(context,
+        proof as Parameters<NonNullable<DataApplication['groupMessages']>['bindStore']>[1]), groups, context, source);
+      const store: MessageStore = {
+        findMessage(conversationId: string, messageId: string) {
+          return groups.isGroupConversation(context, conversationId) ? group.findMessage(conversationId, messageId)
+            : direct.findMessage(conversationId, messageId);
+        },
+        recordReceipt(receipt: ReceiptRecord) {
+          return groups.isGroupConversation(context, receipt.conversationId) ? group.recordReceipt(receipt)
+            : direct.recordReceipt(receipt);
+        },
+        storeMessage(request: StoreMessageRequest) {
+          const conversationId = request.envelope.conversationId;
+          return groups.isGroupConversation(context, conversationId) ? group.storeMessage(request)
+            : direct.storeMessage(request);
+        },
+      };
+      return { store, groupDeviceKeyId };
     },
   };
 }

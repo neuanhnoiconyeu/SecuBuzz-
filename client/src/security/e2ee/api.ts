@@ -89,7 +89,10 @@ export class E2eeApi {
       response = await this.session.request('/api/conversations?limit=50' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
     }
     const r = exact(response, ['items', 'nextCursor']);
-    if (!Array.isArray(r.items) || r.items.length > 50) throw new E2eeError('invalid_proof'); return { items: r.items.map(c => this.conversation(c,2)), nextCursor: pageCursor(r.nextCursor) };
+    if (!Array.isArray(r.items) || r.items.length > 50) throw new E2eeError('invalid_proof');
+    const conversations = r.items.map(c => this.conversationResponse(c));
+    if (conversations.some(item => item.version === 1)) throw new E2eeError('incompatible_service');
+    return { items: conversations.map(item => item.conversation), nextCursor: pageCursor(r.nextCursor) };
   }
   async getConversation(cid: string): Promise<DirectConversation> {
     const path = '/api/conversations/' + part(cid);
@@ -100,9 +103,10 @@ export class E2eeApi {
       if (!(error instanceof ApiError) || error.code !== 'validation') throw error;
       response = await this.session.request(path);
     }
-    const r = exact(response, ['conversation']), conversation = this.conversation(r.conversation,2);
-    if (conversation.id !== cid) throw new E2eeError('invalid_proof');
-    return conversation;
+    const r = exact(response, ['conversation']), result = this.conversationResponse(r.conversation);
+    if (result.conversation.id !== cid) throw new E2eeError('invalid_proof');
+    if (result.version === 1) throw new E2eeError('incompatible_service');
+    return result.conversation;
   }
   async createDirect(recipientId: string): Promise<DirectConversation> {
     const r = exact(await this.session.request('/api/conversations/dm', { method: 'POST', body: { recipientId: identifier(recipientId) }, status: [200, 201] }), ['conversation']);

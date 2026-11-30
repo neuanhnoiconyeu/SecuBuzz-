@@ -197,3 +197,7 @@ withMembershipTransaction(db, () => {
 ```
 
 Authorization, auditing and public result mapping remain with the service; no asynchronous verifier runs inside this transaction. These additions preserve all existing direct-message, authentication and Security/Realtime interfaces. Feature-gate activation and later API implementation remain separate owner-reviewed work.
+
+`groupRevision(conversationId)` reads the current group membership revision and returns null when the group has no extension row. It is a read-only helper used by the key directory and is not an authorization boundary.
+
+`realtimeGroupIds(userId)` returns the ids of active, unarchived groups the user belongs to for realtime room grants. `groupFileScope(conversationId, userId)` returns the group file authorization scope used by the encrypted attachment ledger. Both are read-only and not an authorization boundary on their own.

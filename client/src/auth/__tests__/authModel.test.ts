@@ -40,10 +40,10 @@ test('registration reports missing fields and exact password confirmation mismat
 });
 
 test('matches DB-2 Unicode length/byte bounds without adding composition or trimming rules', () => {
-  for (const password of ['x'.repeat(15), ' '.repeat(15), '😀'.repeat(15), 'x'.repeat(1024)]) {
+  for (const password of ['x'.repeat(8), ' '.repeat(8), '\u{1F600}'.repeat(8), 'x'.repeat(1024)]) {
     expect(validateRegistration({ ...registration, password, confirmPassword: password }).valid).toBe(true);
   }
-  for (const password of ['x'.repeat(14), '😀'.repeat(14), 'x'.repeat(1025), '😀'.repeat(257), '\ud800'.repeat(15), '\udc00'.repeat(15)]) {
+  for (const password of ['x'.repeat(7), '\u{1F600}'.repeat(7), 'x'.repeat(1025), '\u{1F600}'.repeat(257), '\ud800'.repeat(8), '\udc00'.repeat(8)]) {
     expect(validateRegistration({ ...registration, password, confirmPassword: password }).valid).toBe(false);
   }
   expect(validateLogin({ identifier: 'person', password: 'x' }).valid).toBe(true);
@@ -63,3 +63,5 @@ test('auth errors expose only fixed safe messages and allowlisted field names', 
   expect(error.message).toBe('Please check the highlighted fields.');
   expect(error.fieldErrors).toEqual({ username: 'Check your username.', password: 'Check your password.' });
 });
+
+

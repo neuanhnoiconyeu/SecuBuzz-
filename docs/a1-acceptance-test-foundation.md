@@ -151,7 +151,7 @@ disposable fixtures. The adversarial commands are expected to exit **1** on the
 current vulnerable runtime; never append `|| true` or convert the failures to TODOs.
 
 ```powershell
-Set-Location 'D:\Project\SecuBuzz-\server'
+Set-Location '<LOCAL_PATH>'
 node --test --test-concurrency=1 --test-timeout=60000 test/integration/a1-acceptance-foundation.test.ts
 node --test test/manual/a1-browser-platform.check.cjs
 node --test --test-concurrency=1 test/manual/revision-watermark-review.check.ts test/manual/a1-original-identity.check.ts

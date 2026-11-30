@@ -156,7 +156,7 @@ MVP. Review the complete sequence together; do not treat intermediate commits as
 independently deployed/approved releases. None of these commands has been run.
 
 ```powershell
-Set-Location 'D:\Project\SecuBuzz-'
+Set-Location '<LOCAL_PATH>'
 git branch --show-current
 git status --short
 git diff --cached --name-only

@@ -42,8 +42,11 @@ const { setup, Browser } = require('./contract');
 const SNAPSHOT_TABLES = Object.freeze(['Conversations', 'ConversationMembers', 'GroupExtensions', 'GroupMembershipIntervals',
     'ConversationInvitations', 'GroupReadPositions', 'GroupCreationKeys', 'Messages', 'MessageReceipts', 'Attachments',
     'AttachmentReservations', 'AuditLogs', 'ConversationPinVersions', 'MessagePins', 'MessagePinOperations',
-    'MessageReactionVersions', 'MessageReactionActors', 'MessageReactionOperations', 'EncryptedAttachmentBatches', 'MessageEditRevisions', 'VoiceRooms',
-    'VoiceRoomMessages', 'VoiceRoomAttachments', 'ConversationNicknames', 'ViewerConversationNicknames', 'SharedConversationNicknames', 'ConversationNicknameEvents', 'ConversationNicknameOperations', 'ConversationThemes', 'UserProfileAvatars']);
+    'MessageReactionVersions', 'MessageReactionActors', 'MessageReactionOperations', 'EncryptedAttachmentBatches', 'MessageEditRevisions',
+    'VoiceRooms','VoiceRoomMessages','VoiceRoomAttachments','ConversationNicknames','ViewerConversationNicknames','SharedConversationNicknames',
+    'ConversationNicknameEvents','ConversationNicknameOperations','ConversationThemes','UserProfileAvatars',
+    'GroupDeviceKeys','GroupKeyWraps','GroupMessageProofs','AiUsageEvents','AiUsageLeases','AiConsentNonces',
+    'AiQuotaClock','AiQuotaInvariantFailures','AiTokenPreflights','PasswordResetTokens']);
 // Limiter counters may change on a refused request (P-21), so they are never hashed.
 const SNAPSHOT_EXCLUDED = Object.freeze(['AuthRateLimits']);
 const LAST_PUBLISHED_VERSION = 7;
@@ -452,3 +455,6 @@ module.exports = {
     ACTOR_CLASSES, groupFixture, httpGroupFixture, actorRequest,
     SECURITY_HEADERS, assertSecurityHeaders,
 };
+
+
+

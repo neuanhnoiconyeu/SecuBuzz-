@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { BrandLogo } from '@/components/branding';
+
 import { Button } from '@/components/ui';
 import { ApiError, safeApiMessage } from '@/api/sessionApi';
 import { securityMessage } from '@/security/e2ee/api';
@@ -29,6 +29,7 @@ import { useDirectCalls } from '@/components/calls/DirectCallsRuntime';
 import { ReplyPreview } from './ReplyPreview';
 import {MAX_MESSAGE_EDITS} from '../../../../shared/messageRevisions';
 import { ForwardDialog } from './ForwardDialog';
+import { AttachmentDownloadLink } from './AttachmentDownloadLink';
 import { conversationName, mergePinnedRows, mergeSharedNicknameTimeline, presentConnection, presentConversations, presentMessages, presentSendState } from './authenticatedChatPresentation';
 import { getConversationTheme, type ConversationThemeId } from '../../../../shared/conversationThemes';
 import { notifyViewerNicknamesChanged } from '@/voice/viewerVoiceNames';
@@ -47,19 +48,22 @@ function preparationStatus(error: unknown): string {
     : error.code === 'not_found' ? 'Conversation unavailable' : 'Secure conversation service unavailable';
   return error instanceof E2eeError && error.code === 'keys_changed' ? 'Recipient keys changed'
     : error instanceof E2eeError && error.code === 'recipient_missing' ? 'Waiting for recipient keys'
-      : error instanceof E2eeError && error.code === 'device_revoked' ? 'Device revoked' : 'Key verification failed';
+      : error instanceof E2eeError && error.code === 'incompatible_service' ? 'Secure messaging contract incompatible'
+        : error instanceof E2eeError && error.code === 'device_revoked' ? 'Device revoked' : 'Key verification failed';
 }
-export function SecureConversationPanel({ session, live, active = true, selectedId, onSelect, displayName, onOpenVoiceRooms, onOpenFriends, buzzController }: {
+const formatBytes = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MB` : value >= 1024 ? `${Math.round(value / 1024)} KB` : `${value} B`;
+export function SecureConversationPanel({ session, live, active = true, selectedId, onSelect, displayName, onOpenVoiceRooms, onOpenFriends, onNewConversation, buzzController }: {
   session: SecureMessagingSession; live?: SecureRealtimeWorkspace | undefined; active?: boolean; selectedId: string | null;
   onSelect(id: string): void; displayName: string; onOpenVoiceRooms?: (() => void) | undefined; onOpenFriends?: (() => void) | undefined;
+  onNewConversation?: (() => void) | undefined;
   buzzController?: ReturnType<typeof useConversationBuzz>;
 }) {
   const liveState = useSyncExternalStore(live?.subscribe ?? noSubscription, live?.getSnapshot ?? emptySnapshot, emptySnapshot);
   const [localConversations, setConversations] = useState<DirectConversation[]>([]), [listCursor, setListCursor] = useState<string | null>(null);
   const conversations = live ? liveState.conversations : localConversations;
   const selected = conversations.find(c => c.id === selectedId);
-  const hasConversation = Boolean(selected);
   const authorized = Boolean(selected?.interactionAllowed);
+  const hasConversation = Boolean(selected);
   const calls = useDirectCalls();
   const callEvents = useMemo(() => authorized ? calls?.history.filter(call => call.conversationId === selectedId) : undefined,
     [authorized, calls?.history, selectedId]);
@@ -167,16 +171,16 @@ export function SecureConversationPanel({ session, live, active = true, selected
   const pendingDrafts = useRef<Record<string, string>>({});
   useEffect(() => { const lifecycle = sequence; alive.current = true; return () => { alive.current = false; lifecycle.current++; }; }, [session]);
   useEffect(() => {
-    const resize = () => setNarrow(window.innerWidth <= 680);
+    const resize = () => setNarrow(window.innerWidth <= 900);
     resize(); window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize);
   }, []);
   useEffect(() => { if (selectedId) { setMobileListOpen(false); heading.current?.focus(); } }, [selectedId]);
   const visible = active && (!narrow || !mobileListOpen);
   const loadList = useCallback(async (next?: string) => {
-    if (live) { try { await live.refresh(); } catch (e) { if (alive.current) setError(securityMessage(e)); } return; }
+    if (live) { try { await live.refresh(); } catch (e) { if (alive.current) { setError(securityMessage(e)); setStatus(preparationStatus(e)); } } return; }
     try { const page = await session.api.conversations(next); if (!alive.current) return;
       setConversations(previous => next ? [...new Map([...previous, ...page.items].map(c => [c.id, c])).values()] : page.items); setListCursor(page.nextCursor);
-    } catch (e) { if (alive.current) setError(securityMessage(e)); }
+    } catch (e) { if (alive.current) { setError(securityMessage(e)); setStatus(preparationStatus(e)); } }
   }, [session, live]);
   const initialize = useCallback(async (enroll = false) => {
     setInitializing(true); setReadyId(null); setStatus(enroll ? 'Enrolling secure device…' : 'Restoring secure device…'); setError('');
@@ -245,8 +249,9 @@ export function SecureConversationPanel({ session, live, active = true, selected
     if (reference) setReplies(previous => { if (previous[cid] !== reference) return previous; const next = { ...previous }; delete next[cid]; return next; });
   };
   const send = async (content: string,files:MessageAttachment[]=[],voice?:VoiceMessageMetadata): Promise<boolean> => {
-    if (!selectedId || (!content.trim()&&!files.length&&!voice) || files.length&&!chatCapabilities.attachments || voice&&(!chatCapabilities.voiceMessages||!voice.attachment?.encrypted) || sending.current || !ready || pending || (mode === 'live' && !live?.transport.connected)) return false;
+    if (!selectedId || (!content.trim()&&!files.length&&!voice) || files.length&&!chatCapabilities.attachments || voice&&(!chatCapabilities.voiceMessages||!voice.attachment?.encrypted) || sending.current || !ready || pending) return false;
     sending.current = true; const cid = selectedId, submittedDraft = draft, version = sequence.current, reply = replies[selectedId];
+    const transport = live && mode === 'live' && !live.transport.connected ? 'rest' : mode;
     setSendingId(cid); setBusy(true); setError('');
     const progress = (value: string) => { if (alive.current && version === sequence.current) setSendState(value); };
     let accepted = false;
@@ -256,9 +261,9 @@ export function SecureConversationPanel({ session, live, active = true, selected
       const encoded = encodeAuthenticatedContent({ text: content, ...(reply ? { reply } : {}),...(batch?{attachments:batch.manifests}:{}),
         ...(voice?.attachment?{voice:{v:1 as const,attachmentId:voice.attachment.id,durationSeconds:voice.durationSeconds}}:{}) });
       if(batch){
-        if(live)await live.send(cid,displayName,encoded,mode,progress,batch.messageId);else await session.send(cid,displayName,encoded,undefined,progress,batch.messageId);
+        if(live)await live.send(cid,displayName,encoded,transport,progress,batch.messageId);else await session.send(cid,displayName,encoded,undefined,progress,batch.messageId);
         attachmentSession.accepted(batch.messageId);
-      }else if (live) await live.send(cid, displayName, encoded, mode, progress); else await session.send(cid, displayName, encoded, undefined, progress);
+      }else if (live) await live.send(cid, displayName, encoded, transport, progress); else await session.send(cid, displayName, encoded, undefined, progress);
       accepted = true;
       if (alive.current) clearReply(cid, reply);
       if (alive.current) setDrafts(previous => previous[cid] === submittedDraft ? { ...previous, [cid]: '' } : previous);
@@ -286,7 +291,8 @@ export function SecureConversationPanel({ session, live, active = true, selected
   };
   const retry = async () => {
     if (!selectedId || busy || revoked) return; const version = sequence.current; setBusy(true); setError('');
-    try { const result = live ? await live.retry(selectedId, mode, setSendState) : await session.retryPending(selectedId);
+    const transport = live && mode === 'live' && !live.transport.connected ? 'rest' : mode;
+    try { const result = live ? await live.retry(selectedId, transport, setSendState) : await session.retryPending(selectedId);
       if (alive.current && version === sequence.current) {
         if (result) { attachmentSession.accepted(result.id);setComposerRevision(n=>n+1);const submitted = pendingDrafts.current[selectedId]; setDrafts(previous => submitted !== undefined && previous[selectedId] === submitted ? { ...previous, [selectedId]: '' } : previous); delete pendingDrafts.current[selectedId]; clearReply(selectedId, pendingReplies.current[selectedId]); delete pendingReplies.current[selectedId]; }
         setPending(false); await refresh();
@@ -348,6 +354,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
     }
   }
   const timelineMessages = mergeSharedNicknameTimeline(presented.messages, nicknameEvents.messages, rows);
+  const sharedFiles = presented.messages.flatMap(message => (message.attachments ?? []).filter(attachment => !attachment.storage).map(attachment => ({ message, attachment })));
   const pinnedIds = new Set((selectedId ? pinState.collections[selectedId]?.items : undefined)?.map(pin => pin.message.id) ?? []);
   for (const message of presented.messages) if (!message.isDeleted && pinnedIds.has(message.id)) message.isPinned = true;
   for(const m of presented.messages){
@@ -411,18 +418,38 @@ export function SecureConversationPanel({ session, live, active = true, selected
       : busy || !historyLoaded ? { title: 'Loading messages', description: 'Loading and verifying encrypted history.' }
         : !authorized ? { title: 'Read-only conversation', description: 'Renew your friendship to send messages. Unblocking does not restore friendship.' } : undefined;
   const connectionLabel = !live ? 'Live delivery unavailable' : liveState.connection === 'connected' ? 'Connected' : liveState.connection === 'auth_failed' ? 'Session expired — sign in again' : liveState.connection === 'offline' ? 'Offline' : 'Reconnecting…';
+  const newConversation = onNewConversation ?? onOpenFriends;
+  const advancedSettings = (
+    <details className={styles.advanced}><summary>Advanced settings</summary>
+              <div className={styles.settings}>
+                <Button size="sm" variant="outline" disabled={busy || !selectedId} onClick={() => void refresh()}>Refresh secure conversation</Button>
+                {live && <><Button size="sm" variant="outline" onClick={() => live.reconnect()}>Reconnect live</Button><label>Message transport <select aria-label="Message transport" value={mode} disabled={busy} onChange={e => setMode(e.target.value === 'rest' ? 'rest' : 'live')}><option value="live">Live Socket.IO</option><option value="rest">REST persistence</option></select></label></>}
+                <p>Forwarded files and voice messages are decrypted on this device and encrypted again for the selected conversation. Group messaging and direct calls remain separate until their authenticated encrypted contracts are verified.</p>
+                <details><summary>This browser and key recovery</summary><p>Device keys stay in this browser’s IndexedDB after refresh and sign-out. They are not recoverable from your password. Another browser, a different application address, or a private window has separate key storage. Closing all private windows or clearing browser data may make older messages unavailable. IndexedDB does not protect keys against malicious same-origin JavaScript.</p>
+                  {deviceReady && <Button size="sm" variant="outline" onClick={() => { if (window.confirm('Permanently revoke this browser for future messages? Previously received keys and history are not erased.')) void session.revokeCurrentDevice().catch(e => { if (alive.current) { setRevoked(e instanceof E2eeError && e.code === 'device_revoked'); setDeviceReady(false); setReadyId(null); setStatus('Device revoked'); setError(securityMessage(e)); } }); }}>Revoke this browser</Button>}
+                </details>
+              </div>
+            </details>
+  );
+
+  const displayStatus = deviceReady && messageError && status === 'Secure device ready'
+    ? 'Device enrolled; secure state not verified' : status;
   const deviceNotice = <>
-    <div className={deviceReady && !messageError ? 'sr-only' : styles.notice} role="status" aria-live="polite">{status}</div>
+    <div className={deviceReady && !messageError ? 'sr-only' : styles.notice} role="status" aria-live="polite">{displayStatus}</div>
     {!deviceReady && <div className={styles.notice}>
-      <Button disabled={initializing} onClick={() => explicitEnrollment ? enroll() : void initialize()}>{explicitEnrollment ? 'Enroll this browser — older history may be unavailable' : 'Retry secure device'}</Button>
-      {explicitEnrollment && <p>Enrollment creates new non-extractable private keys in this browser profile. It does not recover keys from another device or make older messages decryptable. Private browsing has separate temporary storage; closing all private windows can lose access to those keys.</p>}
+      <Button disabled={initializing} onClick={() => explicitEnrollment ? enroll() : void initialize()}>{explicitEnrollment ? 'Enroll this browser' : 'Retry secure device'}</Button>
+      {(explicitEnrollment || revoked) && <details className={styles.enrollmentDetails}>
+        <summary>Enrollment details</summary>
+        {explicitEnrollment && <p>Enrollment creates new non-extractable private keys in this browser profile. It does not recover keys from another device or make older messages decryptable. Private browsing has separate temporary storage; closing all private windows can lose access to those keys.</p>}
       {revoked && <p>This profile keeps its revoked identity and historical keys. To enroll a different device, open this same application address in a fresh browser profile, sign in, and confirm “Enroll this browser”. Keep this profile and its browser storage for any history it can still decrypt.</p>}
+      </details>}
     </div>}
     {messageError && <p role="alert" className={styles.warning}>{messageError}</p>}
   </>;
   return <EncryptedAttachmentContext.Provider value={attachmentSession.read}><section className={`${styles.workspace} ${mobileListOpen ? styles.listOpen : ''}`} aria-label="Secure conversations">
     <h1 id="real-chats-title" className="sr-only">Your conversations</h1>
     <ConversationSidebar conversations={sidebar} activeConversationId={selectedId} mobileListOpen={mobileListOpen} mode="remote"
+      {...(newConversation ? { onNewConversation: newConversation } : {})}
       onSelect={id => { setMobileListOpen(false); onSelect(id); requestAnimationFrame(() => heading.current?.focus()); }}
       voiceRooms={<div className={styles.sidebarActions}>
         {narrow && mobileListOpen && deviceNotice}
@@ -431,6 +458,8 @@ export function SecureConversationPanel({ session, live, active = true, selected
         {listCursor && <Button size="sm" variant="ghost" onClick={() => void loadList(listCursor)}>More conversations</Button>}
         {onOpenFriends && <Button size="sm" variant="outline" onClick={onOpenFriends}>Manage Friends</Button>}
         {onOpenVoiceRooms && <Button size="sm" variant="outline" onClick={onOpenVoiceRooms}>Open Voice Rooms</Button>}
+
+        {!narrow ? <div className="conversation-diagnostics">{advancedSettings}</div> : null}
       </div>} />
     <div className={`messenger-main-column ${styles.column}`}>
       <section className="chat-window chat-attachment-drop-target" data-chat-theme={selected?.themeId ?? 'default'} data-buzz-active={Boolean(!buzzController && active && selectedId && buzz.effectConversation === selectedId)} {...drop.bind} aria-label={selectedId ? `${name} conversation` : 'Choose a conversation'}>
@@ -463,6 +492,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
             <p>This is trust on first use, not independent verification against a malicious server.</p>
             {safety && ready && <code className={styles.safety}>{safety}</code>}
           </> }} />}
+        {narrow && selectedId && <div className="chat-advanced-compact">{advancedSettings}</div>}
         {(!narrow || !mobileListOpen) && deviceNotice}
         {keyReview && <div role="alert" className={styles.warning}><strong>Contact device keys changed</strong><p>Check with your contact before trusting new device keys.</p><details><summary>Compare device identities</summary><p>Previously trusted: {keyReview.oldIds.join(', ')}</p><p>Current devices: {keyReview.newIds.join(', ')}</p></details><Button disabled={busy} onClick={() => void review()}>Trust these device changes</Button></div>}
         {selectedId ? <>
@@ -493,12 +523,21 @@ export function SecureConversationPanel({ session, live, active = true, selected
             onToggleReaction={toggleReaction} reactionBusy={Boolean(selectedId&&reactionState.saving[selectedId])}
             confirmDeleteForMe {...(!localHidden.unavailable ? { onDeleteMessage: deleteForMe } : {})}
             onRetryMessage={() => void retry()} canRetryMessage={() => authorized && pending && !busy && !revoked} />
+          {sharedFiles.length > 0 && <details className={styles.advanced}>
+            <summary>Shared files ({sharedFiles.length})</summary>
+            <ul className={styles.sharedFiles}>
+              {sharedFiles.map(({ message, attachment }) => <li key={`${message.id}:${attachment.id}`}>
+                <AttachmentDownloadLink attachment={attachment} url={attachment.url || '#'}>{attachment.name}</AttachmentDownloadLink>
+                <span>{message.senderName} - {formatBytes(attachment.sizeBytes)}</span>
+              </li>)}
+            </ul>
+          </details>}
           {liveState.typing[selectedId]?.isTyping && <p role="status" className={styles.typing}>{liveState.typing[selectedId]?.displayName} is typing…</p>}
           {pending && <div className={styles.notice}><p>A message is awaiting confirmation. Retrying preserves its encrypted bytes and ID.</p><Button disabled={busy || revoked || !authorized} onClick={() => void retry()}>Reconcile or retry pending message</Button></div>}
           {reply && <ReplyPreview message={replyOriginal || { senderName: 'a message', content: 'Original message unavailable.' }} onCancel={() => { if (selectedId) setReplies(previous => { const next = { ...previous }; delete next[selectedId]; return next; }); }} />}
           {attachmentError&&<p role="status" className={styles.notice}>{attachmentError}</p>}
           <MessageComposer key={`composer:${selectedId}:${composerRevision}`} conversationName={name} messageCount={presented.messages.length}
-            draftValue={draft} onDraftChange={setDraft} disabled={busy || forwardBusy || !ready || pending || sendingId !== null || (mode === 'live' && !live?.transport.connected)}
+            draftValue={draft} onDraftChange={setDraft} disabled={busy || forwardBusy || !ready || pending || sendingId !== null}
             isSending={sendingId === selectedId} buzzBusy={buzz.busy} onBuzz={() => { if (selectedId && authorized && live?.transport.connected) void buzz.sendBuzz(selectedId); }} capabilities={chatCapabilities} active={visible}
             demoNotice={`Messages and files are encrypted on your device before sending.${attachmentLimit?` Server file limit: ${Math.floor(attachmentLimit/1024/1024)} MB including encryption overhead.`:''}`}
             uploadAttachment={attachmentSession.upload} discardAttachment={attachmentSession.discard} attachmentActionLabel="Encrypting and uploading"
@@ -508,17 +547,8 @@ export function SecureConversationPanel({ session, live, active = true, selected
             quickEmoji={getConversationTheme(selected?.themeId).quickEmoji}
             onSend={(text, extras) => send(text,extras?.attachments,extras?.voice)} />
           {sendState && <p role="status" aria-label="Send state" className={sendState === 'Persisted — delivery pending' ? 'sr-only' : styles.sendState}>{presentSendState(sendState)}</p>}
-        </> : <div className={styles.empty}><BrandLogo variant="full" size="lg" /><h2 className="display-heading display-heading--empty">Your people, your conversations</h2><p>Choose a chat or message someone from Friends.</p>{onOpenFriends && <Button onClick={onOpenFriends}>Find your friends</Button>}</div>}
-        <details className={styles.advanced}><summary>Advanced settings</summary>
-          <div className={styles.settings}>
-            <Button size="sm" variant="outline" disabled={busy || !selectedId} onClick={() => void refresh()}>Refresh secure conversation</Button>
-            {live && <><Button size="sm" variant="outline" onClick={() => live.reconnect()}>Reconnect live</Button><label>Message transport <select aria-label="Message transport" value={mode} disabled={busy} onChange={e => setMode(e.target.value === 'rest' ? 'rest' : 'live')}><option value="live">Live Socket.IO</option><option value="rest">REST persistence</option></select></label></>}
-            <p>Forwarded files and voice messages are decrypted on this device and encrypted again for the selected conversation.</p>
-            <details><summary>This browser and key recovery</summary><p>Device keys stay in this browser’s IndexedDB after refresh and sign-out. They are not recoverable from your password. Another browser, a different application address, or a private window has separate key storage. Closing all private windows or clearing browser data may make older messages unavailable. IndexedDB does not protect keys against malicious same-origin JavaScript.</p>
-              {deviceReady && <Button size="sm" variant="outline" onClick={() => { if (window.confirm('Permanently revoke this browser for future messages? Previously received keys and history are not erased.')) void session.revokeCurrentDevice().catch(e => { if (alive.current) { setRevoked(e instanceof E2eeError && e.code === 'device_revoked'); setDeviceReady(false); setReadyId(null); setStatus('Device revoked'); setError(securityMessage(e)); } }); }}>Revoke this browser</Button>}
-            </details>
-          </div>
-        </details>
+        </> : <div className={styles.empty}><span className="al3-empty-mascot al3-empty-mascot--panel" aria-hidden="true" /><h2 className="display-heading display-heading--empty">Your people, your conversations</h2><p>Choose a chat or message someone from Friends.</p>{onOpenFriends && <Button onClick={onOpenFriends}>Find your friends</Button>}</div>}
+
       </section>
       <ForwardDialog message={visible ? forwardMessage || null : null} conversations={forwardTargets} onClose={() => setForwardSource(null)} onRelease={forwarding.release} onConfirm={confirmForward} />
     </div>

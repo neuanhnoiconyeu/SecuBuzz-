@@ -30,7 +30,7 @@ Branch `chuong-data`, HEAD `72f4e80`, uncommitted. Spec: [.kiro/specs/e2ee-recip
 
 AES-256-GCM per message is sound, but there is no multi-user E2EE. A version-1 envelope can never be verified honestly, because nothing binds it to a recipient key.
 
-## 3. Protocol `secubuzz-dm-keys` v1
+## 3. Protocol `<APPLICATION_VOLUME>` v1
 
 ### 3.1 Algorithms and encodings
 
@@ -50,17 +50,17 @@ All base64url is unpadded and canonical (re-encoding the bytes reproduces the st
 | `userId` | From the DB-2 session only |
 | `deviceId` | 16 random bytes, base64url (22 chars), created once per browser profile and account |
 | `keyVersion` | 1–1,000,000; increases when a device rotates its key pairs |
-| `deviceKeyId` | base64url(SHA-256(`["secubuzz-device-key-id",1,agreementPublicKey,signingPublicKey]`)), 43 chars |
+| `deviceKeyId` | base64url(SHA-256(`["<APPLICATION_VOLUME>",1,agreementPublicKey,signingPublicKey]`)), 43 chars |
 | epoch `keyId` | 16 random bytes, base64url (22 chars) |
 | `epoch` | 1–1,000,000,000; exactly `current + 1` |
 
 ### 3.3 Statements
 
 ```text
-registration: ["secubuzz-device-key",1,userId,deviceId,keyVersion,createdAt,agreementPublicKey,signingPublicKey]
-epoch:        ["secubuzz-conversation-key",1,conversationId,keyId,epoch,previousKeyId|null,creatorUserId,
+registration: ["<APPLICATION_VOLUME>",1,userId,deviceId,keyVersion,createdAt,agreementPublicKey,signingPublicKey]
+epoch:        ["<APPLICATION_VOLUME>",1,conversationId,keyId,epoch,previousKeyId|null,creatorUserId,
                creatorDeviceKeyId,createdAt,[[recipientUserId,recipientDeviceKeyId,enc,ciphertext],...]]
-wrap info:    ["secubuzz-conversation-key-wrap",1,conversationId,keyId,epoch,creatorUserId,creatorDeviceKeyId,
+wrap info:    ["<APPLICATION_VOLUME>",1,conversationId,keyId,epoch,creatorUserId,creatorDeviceKeyId,
                recipientUserId,recipientDeviceKeyId]          (HPKE info; HPKE aad is empty)
 message AAD:  ["yahoo-security-messenger",2,conversationId,id,senderId,senderName,timestamp,"text",keyId]
 fingerprint:  SHA-256 hex of [id,conversationId,senderId,senderName,timestamp,type,2,"AES-256-GCM","base64",keyId,iv,ciphertext]
@@ -135,7 +135,7 @@ The server cannot check that a ciphertext really used the named key; a lying sen
 | `server/src/e2ee/epochs.ts` | `planEpochPublication` |
 | `server/src/e2ee/evaluation.ts` | `evaluateRecipientKeys`, `verifyRecipientKeysSync` |
 | `server/src/e2ee/verifier.ts` | `createRecipientKeyVerifier`, `RecipientKeyDirectory` contract |
-| `server/src/e2ee/index.ts` | Public API (`secubuzz-realtime-server/e2ee`) |
+| `server/src/e2ee/index.ts` | Public API (`<APPLICATION_VOLUME>/e2ee`) |
 
 Everything is synchronous except `verifyEnvelope`, so DATA can call the rules inside its own transactions. The verifier has no default directory and no environment switch; a `testOnly` directory is refused in production. Logs contain reason codes only.
 
@@ -264,7 +264,7 @@ Wire it in `DATA/server.js` only after every item in 9.1–9.3 and 9.5 passes. U
 3. **HPKE**: use a maintained RFC 9180 implementation for DHKEM(P-256, HKDF-SHA256)/HKDF-SHA256/AES-256-GCM that accepts non-extractable WebCrypto keys, or a reviewed in-house one; either way it must pass the RFC 9180 A.3.1 vector and `server/test/e2ee/vectors/protocol-v1.json`.
 4. **Envelope v2**: add v2 encryption and decryption with the v2 AAD to `client/src/utils/crypto.ts` (keep v1 for the demo only); accept v2 in `client/src/realtime/realtimeValidation.ts`; never send `scope:'browser-demo'` or v1 for real accounts.
 5. **Errors**: 403 `RECIPIENT_KEYS_UNVERIFIED` (nothing stored) → refresh key state, show any key change, publish the next epoch, re-encrypt with the same message `id`; 409 `RECIPIENT_KEYS_CHANGED` on publication → refetch and retry; 503 → unavailable, never a demo or plaintext fallback.
-6. **Key-change UX**: show a security notice when a peer's devices change and before sending on a new epoch that includes new keys. Recommended: a safety number, SHA-256 hex of `["secubuzz-safety-number",1,[[lowUserId,[sorted deviceKeyIds]],[highUserId,[sorted deviceKeyIds]]]]`, shown in 16 groups of 4, for out-of-band comparison.
+6. **Key-change UX**: show a security notice when a peer's devices change and before sending on a new epoch that includes new keys. Recommended: a safety number, SHA-256 hex of `["<APPLICATION_VOLUME>",1,[[lowUserId,[sorted deviceKeyIds]],[highUserId,[sorted deviceKeyIds]]]]`, shown in 16 groups of 4, for out-of-band comparison.
 7. **Clock**: registrations and epochs need `createdAt` within 5 minutes of server time; use the server `Date` header when the local clock is off.
 8. **Logout and account switch**: keep the device enrolled; clear decrypted message and epoch caches; separate IndexedDB namespaces per user ID.
 9. **Proxy**: add exact same-origin rewrites for the DB-4A/4B paths and the six key paths in 9.2; no blanket proxy.
@@ -272,7 +272,7 @@ Wire it in `DATA/server.js` only after every item in 9.1–9.3 and 9.5 passes. U
 
 ## 11. Next step: Socket.IO integration requirements
 
-1. Compose in one Node process: DATA's Express app and Kiro's Socket.IO server on the same HTTP server, sharing the DB connection, `createAuthAdapters(auth)` and this verifier. Production cookie `__Host-secubuzz_session`; `checkSession` revalidation every 15 s.
+1. Compose in one Node process: DATA's Express app and Kiro's Socket.IO server on the same HTTP server, sharing the DB connection, `createAuthAdapters(auth)` and this verifier. Production cookie `__Host-<APPLICATION_VOLUME>`; `checkSession` revalidation every 15 s.
 2. Per-actor writes: the client sends its DB-2 session CSRF token in the handshake `auth.csrfToken` (the only `auth` field read); the server verifies it with `csrfVerifier.verify`, derives the DATA proof with `auth.csrfProof(sessionToken, null, csrfToken)` and binds `messaging.bindStore(context, proof)` for that connection. Add a `bindMessageStore(actor, credentials)` option to the realtime server; keep the global `messageStore` for tests. Never log or keep the raw token after binding.
 3. Parse v2 on `message:send` with `parseMessageEnvelopeV2` and the v2 fingerprint; refuse v1 for real sessions.
 4. Supply a DATA-backed `RealtimeAuthorizer` (DB-4A conversations, DB-3 blocks) and re-check recipients before fan-out; no socket room is authorization.

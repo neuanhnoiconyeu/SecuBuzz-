@@ -13,8 +13,8 @@ The standalone host still supplies no production `SessionResolver` or `RealtimeA
 Supply the host's real read-only conversation service when mounting the realtime server:
 
 ```ts
-import { attachRealtimeServer } from 'secubuzz-realtime-server';
-import type { DirectCallConversationResolver } from 'secubuzz-realtime-server/calls';
+import { attachRealtimeServer } from '<APPLICATION_VOLUME>';
+import type { DirectCallConversationResolver } from '<APPLICATION_VOLUME>/calls';
 
 // Implemented by the owning service, not by a browser or an in-memory production fixture.
 declare const conversationResolver: DirectCallConversationResolver;
@@ -31,7 +31,7 @@ The real frontend now uses this protocol through the existing socket and the acc
 
 ## Wire contract
 
-Import `CALL_CLIENT_EVENTS`, `CALL_SERVER_EVENTS` and the payload/ack types from `secubuzz-realtime-server/calls`. Call events use the existing socket, Origin checks and cookie session. Every request requires a Socket.IO acknowledgement callback and exactly one body.
+Import `CALL_CLIENT_EVENTS`, `CALL_SERVER_EVENTS` and the payload/ack types from `<APPLICATION_VOLUME>/calls`. Call events use the existing socket, Origin checks and cookie session. Every request requires a Socket.IO acknowledgement callback and exactly one body.
 
 | Client event | Body | Permission / transition |
 | --- | --- | --- |

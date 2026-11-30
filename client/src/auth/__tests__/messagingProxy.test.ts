@@ -4,6 +4,7 @@ test('key/conversation/message/preferences/voice rewrites expose only explicit D
   const expectedSources = [
     '/api/keys/devices/:deviceId/revoke',
     '/api/keys/devices',
+    '/api/keys/group-devices',
     '/api/conversations/:id/keys/epochs/:keyId',
     '/api/conversations/:id/keys/epochs',
     '/api/conversations/:id/keys',
@@ -20,6 +21,7 @@ test('key/conversation/message/preferences/voice rewrites expose only explicit D
     '/api/messages/:id/read',
     '/api/messages/:id',
     '/api/attachments/limits',
+    '/api/attachments/mine',
     '/api/attachments/batches/:cid/:mid',
     '/api/attachments/:id/download',
     '/api/attachments/:id',

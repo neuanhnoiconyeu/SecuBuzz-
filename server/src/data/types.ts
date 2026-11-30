@@ -80,6 +80,31 @@ export interface DataMessaging {
   rate(operation: 'submit' | 'read', context: DataContext, source: string): void;
 }
 
+/** OD-19 group authority and persistence exposed to the realtime bridge. */
+export interface DataGroupMessages {
+  bindStore(context: DataContext, proof: DataSessionProof): MessageStore;
+  rate(operation: 'submit' | 'read', context: DataContext, source: string): void;
+  realtimeConversationIds(context: DataContext): readonly string[];
+  /** Group delivery authority: membership plus the verified active group device bound to the socket. */
+  realtimeAuthorize(context: DataContext, id: string, groupDeviceKeyId: string | null): boolean;
+  /** Whether the bound group device is still active for this account (revocation enforcement). */
+  realtimeDeviceActive(context: DataContext, groupDeviceKeyId: string): boolean;
+  isGroupConversation(context: DataContext, id: string): boolean;
+}
+
+export interface DataGroupKeys {
+  state(context: DataContext, id: string, input: object): { readonly currentEpoch: unknown };
+  /**
+   * Verifies a realtime device-possession proof for the authenticated session and returns the bound
+   * group device id, or `null` when the proof is missing, invalid, or the device is not active.
+   */
+  realtimeDevice(
+    context: DataContext,
+    proof: DataSessionProof,
+    claim: { readonly groupDeviceKeyId: string; readonly signature: string; readonly csrfToken: string },
+  ): { readonly groupDeviceKeyId: string } | null;
+}
+
 export interface DataAdapters {
   readonly sessionResolver: {
     resolveSession(context: unknown): Promise<unknown>;
@@ -103,6 +128,9 @@ export interface DataApplication {
   readonly social: DataSocial;
   readonly keys: DataKeys;
   readonly messaging: DataMessaging;
+  /** Optional so a direct-only DATA build still starts; group realtime stays unavailable. */
+  readonly groupMessages?: DataGroupMessages;
+  readonly groupKeys?: DataGroupKeys;
 }
 
 export class DataBridgeError extends Error {
@@ -142,6 +170,11 @@ export function assertDataApplication(value: unknown): DataApplication {
   requireFunctions('social.repository', social.repository, ['friendship', 'isBlocked', 'active']);
   requireFunctions('keys', value.keys, ['state']);
   requireFunctions('messaging', value.messaging, ['bindStore', 'rate']);
+  if (value.groupMessages !== undefined) {
+    requireFunctions('groupMessages', value.groupMessages,
+      ['bindStore', 'rate', 'realtimeConversationIds', 'realtimeAuthorize', 'realtimeDeviceActive', 'isGroupConversation']);
+  }
+  if (value.groupKeys !== undefined) requireFunctions('groupKeys', value.groupKeys, ['state', 'realtimeDevice']);
   return value as unknown as DataApplication;
 }
 

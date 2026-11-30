@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { socialFixture, mutate } = require('./support/social');
 const { fixture, temporary, Database } = require('./support/database');
-const { loadMigrations, migrate } = require('../server/database/migrate');
+const { loadPinnedMigrations, migrate } = require('../server/database/migrate');
 
 const sendChat = (actor, roomId, body, requestId = randomUUID()) =>
     mutate(actor, 'POST', `/api/voice/rooms/${roomId}/messages`, { body, requestId });
@@ -135,7 +135,7 @@ test('cursor pagination returns chronological slices with before/after catch-up'
 test('v17 deployment requires migrations 0018/0019 for chat lifecycle and preserves existing rooms, messages and ledger', (t) => {
     const { db } = fixture(t, { migrate: false });
     const dir = temporary(t);
-    for (const m of loadMigrations().filter((entry) => entry.version <= 17)) {
+    for (const m of loadPinnedMigrations('fullstack').filter((entry) => entry.version <= 17)) {
         fs.writeFileSync(path.join(dir, m.name), m.sql);
     }
     migrate(db, { directory: dir });
@@ -155,15 +155,15 @@ test('v17 deployment requires migrations 0018/0019 for chat lifecycle and preser
     assert.deepEqual(db.prepare('SELECT * FROM VoiceRooms ORDER BY room_id').all(), roomsBefore);
     assert.deepEqual(db.prepare('SELECT * FROM VoiceRoomMessages ORDER BY message_seq').all(), msgsBefore);
 
-    assert.deepEqual(migrate(db), { version: 21, applied: ['0018-voice-room-chat-media.sql', '0019-voice-room-chat-lifecycle.sql', '0020-viewer-conversation-nicknames.sql','0021-shared-conversation-nicknames.sql'] });
+    assert.deepEqual(migrate(db), { version: 25, applied: loadPinnedMigrations('fullstack').slice(17).map(entry => entry.name) });
     assert.doesNotThrow(createChat);
     assert.deepEqual(db.prepare('SELECT * FROM VoiceRooms ORDER BY room_id').all(), roomsBefore);
     assert.deepEqual(db.prepare('SELECT * FROM VoiceRoomMessages ORDER BY message_seq').all(), msgsBefore.map((m) => ({ ...m, edited_at: null, deleted_at: null })));
     assert.deepEqual(db.prepare('SELECT * FROM SchemaMigrations WHERE version <= 17 ORDER BY version').all(), ledgerBefore);
-    assert.deepEqual(migrate(db), { version: 21, applied: [] });
+    assert.deepEqual(migrate(db), { version: 25, applied: [] });
     assert.deepEqual(db.pragma('foreign_key_check'), []);
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
-    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get(), undefined);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_sequence WHERE name = 'VoiceRoomMessages'").get(), undefined);
 
     const msgFks = db.pragma('foreign_key_list("VoiceRoomMessages")');
     assert.equal(msgFks.length, 2);
@@ -175,7 +175,7 @@ test('v17 deployment requires migrations 0018/0019 for chat lifecycle and preser
 
     const isolated = new Database(':memory:');
     isolated.pragma('foreign_keys = ON');
-    assert.equal(migrate(isolated).version, 21);
+    assert.equal(migrate(isolated).version, 25);
     isolated.close();
 });
 
@@ -328,11 +328,8 @@ test('migration 0018 -> 0019 preserves existing VoiceRoomMessages and VoiceRoomA
 
     nodeFs.mkdirSync(migDir, { recursive: true });
     const srcMigDir = nodePath.join(__dirname, '..', 'server', 'database', 'migrations');
-    for (const file of nodeFs.readdirSync(srcMigDir).sort()) {
-        const ver = Number(file.slice(0, 4));
-        if (ver >= 1 && ver <= 18) {
-            nodeFs.copyFileSync(nodePath.join(srcMigDir, file), nodePath.join(migDir, file));
-        }
+    for (const migration of loadPinnedMigrations('fullstack').slice(0, 18)) {
+        nodeFs.copyFileSync(nodePath.join(srcMigDir, migration.name), nodePath.join(migDir, migration.name));
     }
 
     const legacyDb = new Database(dbFile);

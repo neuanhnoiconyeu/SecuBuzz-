@@ -927,6 +927,12 @@ test('P-25: generated disabled-route requests and a disable/restart cycle preser
         G23:['PUT','/api/groups/gated-group/read-position',{position:1}],
         G24:['POST','/api/groups/gated-group/messages/synthetic-message/receipts',{status:'read'}],
         G25:['GET','/api/groups/gated-group/messages/synthetic-message/receipts'],
+        G27:['GET','/api/groups/gated-group/keys'],
+        G28:['POST','/api/groups/gated-group/keys/epochs',{keyId:'AAAAAAAAAAAAAAAAAAAAAA',epoch:1,previousKeyId:null,
+            membershipRevision:1,deviceSetDigest:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+            creatorGroupDeviceKeyId:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',createdAt:'2033-01-01T00:00:00.000Z',
+            wraps:[],signature:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'}],
+        G29:['GET','/api/groups/gated-group/keys/epochs/AAAAAAAAAAAAAAAAAAAAAA'],
     });
     assert.equal(GROUP_ROUTES.filter(route => route.gated).length, Object.keys(paths).length,
         'every frozen gated route has a valid request template');
@@ -990,7 +996,7 @@ test('T-5D-20/21 P-25/P-26: messaging gate, verifier states and feature-status c
     for(let mask=0;mask<4;mask++)for(const [state,verifier] of states) {
         const groupApi=Boolean(mask&1),groupMessaging=Boolean(mask&2);
         const f=await httpGroupFixture(t,{features:{groupApi,groupMessaging,attachmentApi:false,groups:values},
-            ...(verifier?{messageOptions:{groupRecipientKeyVerifier:verifier}}:{})});
+            messageOptions:{groupRecipientKeyVerifier:verifier??null}});
         const actor=f.actors.owner;
         const status=await actorRequest(actor,'GET','/api/groups/feature-status');
         assert.deepEqual(status.body,{groupApi,groupMessaging:groupApi&&groupMessaging,attachmentApi:false},`P-26 ${mask}/${state} exact status`);

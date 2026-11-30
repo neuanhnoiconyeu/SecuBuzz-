@@ -122,6 +122,7 @@ export class TestAuthorizer implements RealtimeAuthorizer {
   conversationCalls = 0;
   /** Optional capabilities of the DATA composition. Tests assign them when they need them; absent means legacy behavior. */
   canReceive?: NonNullable<RealtimeAuthorizer['canReceive']>;
+  groupDeviceActive?: NonNullable<RealtimeAuthorizer['groupDeviceActive']>;
   currentKeyEpoch?: NonNullable<RealtimeAuthorizer['currentKeyEpoch']>;
   presencePreference?: NonNullable<RealtimeAuthorizer['presencePreference']>;
   presenceCalls: Array<{ viewer: string; subjects: readonly string[] }> = [];

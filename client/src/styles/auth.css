@@ -95,3 +95,7 @@
   .auth-heading { --display-heading-size: 1.4rem; }
   .auth-footer { padding: 0.9rem 1.25rem; flex-direction: column; gap: 0.15rem; }
 }
+
+.auth-forgot { margin: 0.6rem 0 0; text-align: right; color: var(--color-text-muted); font-size: var(--type-label-size); }
+.auth-forgot a { color: var(--color-brand-hover); font-weight: var(--font-weight-semibold); text-decoration: none; }
+.auth-forgot a:hover, .auth-forgot a:focus-visible { text-decoration: underline; }

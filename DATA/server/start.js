@@ -99,7 +99,9 @@ async function startServer({env=process.env,db,config=loadAuthConfig(env),featur
         server=createServer({maxHeaderSize:16384},application.app);
         const uploadTimeoutMs=application.features.attachmentApi === true
             ? (featureConfig.attachments.uploadTimeoutSeconds === undefined ? 15000 : featureConfig.attachments.uploadTimeoutSeconds*1000) : null;
-        server.requestTimeout=uploadTimeoutMs ?? 15000;
+        // Encrypted attachments are uploaded before the message commits; the client allows up to 120 s.
+        // The canonical attachment API keeps its own configured deadline above.
+        server.requestTimeout=uploadTimeoutMs ?? 120000;
         // Capture the original path before Express rewrites req.url while mounting routers. The
         // raw socket deadline complements requestTimeout so a stalled upload releases its stream,
         // reservation and .part file even when the HTTP parser has already dispatched the request.

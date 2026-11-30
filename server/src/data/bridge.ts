@@ -29,6 +29,8 @@ export interface DataRealtimeOptions {
   readonly securityPolicy?: RealtimeServerOptions['securityPolicy'];
   /** Set to `false` to skip observing DATA's HTTP mutations (logout, block, device and epoch changes). Default `true`. */
   readonly observeChanges?: boolean;
+  /** Independent community Voice Room activation; direct calls do not imply it. */
+  readonly voiceRoomsEnabled?: boolean;
 }
 
 export interface DataRealtime {
@@ -69,6 +71,9 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
   const authorizer = createDataAuthorizer(data, { maxConversations, maxBlockedUsers });
   const logger = options.logger;
   const livekit=options.livekit??loadLiveKitConfig(process.env);
+  // Direct calls and community voice rooms are independent features. Enabling LiveKit for
+  // direct calls must not expose the community catalog token/room path.
+  const communityRoomsEnabled = options.voiceRoomsEnabled === true;
   if(livekit.directCallsReady&&!data.setDirectCallTokenHandler)throw new DataBridgeError('DATA does not expose the authenticated direct-call token integration.');
   if (options.observeChanges !== undefined && typeof options.observeChanges !== 'boolean') {
     throw new DataBridgeError('observeChanges must be a boolean.');
@@ -93,12 +98,12 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
     timing: { revalidationIntervalMs: DATA_REVALIDATION_INTERVAL_MS, ...options.timing },
   });
 
-  const communityMedia = livekit.directCallsReady && data.voiceRooms ? livekit.createRoomService() : null;
+  const communityMedia = communityRoomsEnabled && livekit.directCallsReady && data.voiceRooms ? livekit.createRoomService() : null;
   const tokenHandler=createLiveKitHttpHandler({config:livekit,allowedOrigins:config.origins,sessionCookieName:config.sessionCookie,
-    ...(data.voiceRooms ? {authorizeCatalogRoom:async(actor,id)=>{
+    ...(communityRoomsEnabled && data.voiceRooms ? {authorizeCatalogRoom:async(actor,id)=>{
       try{return Boolean(data.voiceRooms!.authorize({userId:actor.userId,sessionId:actor.sessionId},id));}catch{return false;}
     }} : {}),
-    ...(communityMedia ? {prepareCatalogRoom:async(actor,id)=>{
+    ...(communityRoomsEnabled && communityMedia ? {prepareCatalogRoom:async(actor,id)=>{
       await communityMedia.createRoom({name:catalogRoomName(id),maxParticipants:32,emptyTimeout:300,departureTimeout:30});
       try { if (data.voiceRooms?.authorize({userId:actor.userId,sessionId:actor.sessionId},id)) return true; } catch { /* Session/catalog changed during room creation. */ }
       // A deleted room may have been created after its first cleanup. Never issue a token.

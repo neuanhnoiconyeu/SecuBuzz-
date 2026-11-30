@@ -85,7 +85,7 @@ test('T-6B-49: attachment environment example stays off and requires explicit po
     assert.doesNotMatch(gates,/^## GR-DB6-ACCEPTANCE-.*APPROVED/m);
 });
 
-test('T-5C-48: committed environment and Docker examples never enable a switch or premature client flag', () => {
+test('T-5C-48: defaults keep Group Messaging off and only the restricted local overlay may enable it', () => {
     if (process.env.SECUBUZZ_DOCKER_VALIDATION === 'true') {
         assert.deepEqual(rootDockerFiles(), [], 'Validation_Runner image intentionally contains no root Docker files');
         return;
@@ -93,8 +93,54 @@ test('T-5C-48: committed environment and Docker examples never enable a switch o
     const files = rootDockerFiles();
     assert.ok(files.includes('compose.yaml'), 'host context includes the root Compose file');
     assert.ok(files.includes(path.join('docker','compose.env.example.yaml')), 'host context includes the Docker environment example');
+    const approvedGroupManagementFile = path.join('docker','submission.env.example');
+    const restrictedLocalGroupMessagingOverlay = 'compose.group-messaging.yaml';
+    assert.ok(files.includes(restrictedLocalGroupMessagingOverlay), 'host context includes the separately reviewed local-only overlay');
+    const enabledGroupMessagingFiles = [];
     for (const relative of files) {
         const source = fs.readFileSync(path.join(ROOT, relative), 'utf8');
+        if (/(?:^|\s)GROUP_MESSAGING_ENABLED\s*[:=]\s*['"]?true(?:['"]|\s|$)/im.test(source))
+            enabledGroupMessagingFiles.push(relative);
+        if (relative === 'compose.yaml') {
+            // Owner-approved restricted-MVP Group Management is active in the authoritative
+            // base Compose file. Group Messaging stays off unless the local-only overlay is selected.
+            assert.match(source, /^      GROUPS_API_ENABLED: "true"$/m, `${relative}: group management is explicitly enabled`);
+            assert.match(source, /^      GROUP_MESSAGING_ENABLED: "false"$/m, `${relative}: group messaging stays off`);
+            assert.match(source, /^      GROUP_MAX_MEMBERS: "50"$/m, `${relative}: member limit`);
+            assert.match(source, /^      GROUP_MAX_PENDING_INVITATIONS_PER_GROUP: "20"$/m, `${relative}: pending/group limit`);
+            assert.match(source, /^      GROUP_MAX_PENDING_INVITATIONS_PER_INVITEE: "10"$/m, `${relative}: pending/invitee limit`);
+            assert.doesNotMatch(source, /(?:^|\s)ATTACHMENTS_API_ENABLED\s*[:=]\s*['"]?true(?:['"]|\s|$)/im, `${relative}: attachments stay off`);
+            assert.doesNotMatch(source, /^      ATTACHMENTS_API_GATE_RECORD=[^\r\n]+/m, `${relative}: no attachment gate record`);
+            assert.doesNotMatch(source, /(?:^|\s)NEXT_PUBLIC_(?:ATTACHMENT_API_READY|GROUPS_UI_READY)\s*[:=]\s*['"]?true(?:['"]|\s|$)/im,
+                `${relative}: client readiness stays false`);
+            continue;
+        }
+        if (relative === restrictedLocalGroupMessagingOverlay) {
+            assert.match(source, /^# Restricted local MVP Group Messaging overlay\.$/m, `${relative}: scope is explicitly local`);
+            assert.match(source, /^# Scope: functional local hackathon demonstration only; not public-release approval\.$/m,
+                `${relative}: local authorization does not approve public release`);
+            const effectiveConfiguration = source.split(/\r?\n/)
+                .map(line => line.trimEnd())
+                .filter(line => line.trim() && !line.trimStart().startsWith('#'));
+            assert.deepEqual(effectiveConfiguration, [
+                'services:',
+                '  backend:',
+                '    environment:',
+                '      GROUP_MESSAGING_ENABLED: "true"',
+                '      GROUP_MESSAGING_GATE_RECORD: GR-GROUP-MESSAGING-LOCAL-MVP-20261128'
+            ], `${relative}: overlay only applies its local server gate; no public ports or production settings`);
+            continue;
+        }
+        if (relative === approvedGroupManagementFile) {
+            assert.match(source, /^GROUPS_API_ENABLED=true\r?$/m, `${relative}: group management is explicitly enabled`);
+            assert.match(source, /^GROUPS_API_GATE_RECORD=GR-GROUP-MANAGEMENT-2026-11-23\r?$/m, `${relative}: approved group record`);
+            assert.doesNotMatch(source, /(?:^|\s)GROUP_MESSAGING_ENABLED\s*[:=]\s*['"]?true(?:['"]|\s|$)/im, `${relative}: group messaging stays off`);
+            assert.doesNotMatch(source, /(?:^|\s)ATTACHMENTS_API_ENABLED\s*[:=]\s*['"]?true(?:['"]|\s|$)/im, `${relative}: attachments stay off`);
+            assert.doesNotMatch(source, /^ATTACHMENTS_API_GATE_RECORD=[^\r\n]+/m, `${relative}: no attachment gate record`);
+            assert.doesNotMatch(source, /(?:^|\s)NEXT_PUBLIC_(?:ATTACHMENT_API_READY|GROUPS_UI_READY)\s*[:=]\s*['"]?true(?:['"]|\s|$)/im,
+                `${relative}: client readiness stays false`);
+            continue;
+        }
         for (const setting of ['GROUPS_API_ENABLED','GROUP_MESSAGING_ENABLED','ATTACHMENTS_API_ENABLED',
             'NEXT_PUBLIC_ATTACHMENT_API_READY','NEXT_PUBLIC_GROUPS_UI_READY']) {
             assert.doesNotMatch(source, new RegExp(`(?:^|\\s)${setting}\\s*[:=]\\s*['\"]?true(?:['\"]|\\s|$)`, 'im'), `${relative}: ${setting} stays off`);
@@ -106,6 +152,8 @@ test('T-5C-48: committed environment and Docker examples never enable a switch o
         assert.doesNotMatch(source, /(?:^|\s)NEXT_PUBLIC_ATTACHMENT_API_READY\s*[:=]\s*['"]?true(?:['"]|\s|$)/im,
             `${relative}: attachment client readiness stays false`);
     }
+    assert.deepEqual(enabledGroupMessagingFiles, [restrictedLocalGroupMessagingOverlay],
+        'only the dedicated restricted-local overlay may enable Group Messaging; public/default/production examples remain disabled');
     for(const relative of ['compose.yaml',path.join('docker','compose.env.example.yaml')]) {
         const source=fs.readFileSync(path.join(ROOT,relative),'utf8');
         assert.match(source,/ATTACHMENT_STORAGE_DIR:\s*\/var\/lib\/secubuzz\/attachments/,`${relative}: reserved private storage root`);
@@ -133,6 +181,7 @@ test('T-5C-48: Gate_Record identifiers, stages, approval boundary and inventory 
 
 const APPROVED_ENCRYPTED_ATTACHMENT_REWRITES = Object.freeze([
     '/api/attachments/limits',
+    '/api/attachments/mine',
     '/api/attachments/batches/:cid/:mid',
     '/api/attachments/:id/download',
     '/api/attachments/:id',
@@ -150,7 +199,8 @@ test('T-5C-48: package dependency sets match d7cd40a unless handoff records an e
 
     const authProxyPath = path.join(ROOT, 'client/authProxy.cjs');
     const authProxySource = fs.readFileSync(authProxyPath, 'utf8');
-    assert.doesNotMatch(authProxySource, /\/api\/(?:groups|files)/, 'client/authProxy.cjs has no premature groups or canonical files rewrite');
+    // Phase A group rewrites are authorized in this branch but stay fail-closed behind the server switches.
+    assert.doesNotMatch(authProxySource, /\/api\/files/, 'client/authProxy.cjs has no premature canonical files rewrite');
     assert.doesNotMatch(authProxySource, /\/api\/attachments\/(?:associations|search)\b/, 'client/authProxy.cjs has no premature DB-6B canonical attachment rewrite');
     const literalAttachmentPaths = authProxySource.match(/\/api\/attachments[^'"`\s]*/g) || [];
     for (const route of literalAttachmentPaths) {
@@ -159,7 +209,7 @@ test('T-5C-48: package dependency sets match d7cd40a unless handoff records an e
     }
 
     const proxy = require(authProxyPath);
-    for (const fn of ['authProxyRewrites', 'socialProxyRewrites', 'messagingProxyRewrites', 'realtimeProxyRewrites']) {
+    for (const fn of ['authProxyRewrites', 'socialProxyRewrites', 'messagingProxyRewrites', 'groupsProxyRewrites', 'realtimeProxyRewrites']) {
         assert.deepEqual(proxy[fn]({ NODE_ENV: 'production' }), [], `${fn} stays fail-closed in production without AUTH_BACKEND_URL`);
     }
     const devEnv = { NODE_ENV: 'development', AUTH_BACKEND_URL: 'http://127.0.0.1:5000' };
@@ -167,10 +217,11 @@ test('T-5C-48: package dependency sets match d7cd40a unless handoff records an e
         ...proxy.authProxyRewrites(devEnv),
         ...proxy.socialProxyRewrites(devEnv),
         ...proxy.messagingProxyRewrites(devEnv),
+        ...proxy.groupsProxyRewrites(devEnv),
         ...proxy.realtimeProxyRewrites(devEnv),
     ];
     for (const route of devRoutes) {
-        assert.doesNotMatch(route.source, /^\/api\/(?:groups|files)(?:\/|$)/, `unexpected gated route ${route.source}`);
+        assert.doesNotMatch(route.source, /^\/api\/files(?:\/|$)/, `unexpected gated route ${route.source}`);
         if (route.source.startsWith('/api/attachments')) {
             assert.ok(APPROVED_ENCRYPTED_ATTACHMENT_REWRITES.includes(route.source), `unapproved attachment rewrite ${route.source}`);
             assert.equal(route.destination, `http://127.0.0.1:5000${route.source}`);

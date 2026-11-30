@@ -211,7 +211,7 @@ export class LiveKitConnectionService {
 }
 
 async function createSdkRoom(purpose: 'voice-room' | 'direct-call'): Promise<LiveKitRoomPort> {
-  const sdk = new (await import('livekit-client')).Room({ adaptiveStream: true, dynacast: true,
+  const sdk = new (await import('livekit-client')).Room({ adaptiveStream: purpose !== 'direct-call', dynacast: purpose !== 'direct-call',
     publishDefaults: { stopMicTrackOnMute: true } });
   return { media: sdk, get state() { return sdk.state; },
     connect: (url, token) => sdk.connect(url, token, purpose === 'voice-room' ? { autoSubscribe: false } : undefined),
@@ -221,8 +221,10 @@ async function createSdkRoom(purpose: 'voice-room' | 'direct-call'): Promise<Liv
 
 /** Uses the existing cookie-session identity and CSRF bootstrap; never falls back to demo. */
 export function createSessionLiveKitConnection(user: AuthUser | null, authMode: AuthService['mode'], onAuthenticationRequired?: () => void, purpose: 'voice-room' | 'direct-call' = 'voice-room', getConnectionId?: () => string | null,secure?:{api:SessionApi;enabled:boolean}) {
-  const enabled = purpose === 'direct-call' ? process.env.NEXT_PUBLIC_DIRECT_CALLS_ENABLED ?? process.env.NEXT_PUBLIC_LIVEKIT_ENABLED : process.env.NEXT_PUBLIC_LIVEKIT_ENABLED;
-  return new LiveKitConnectionService({ user, authMode, enabled: enabled === 'true'&&secure?.enabled!==false,
+  const enabled = purpose === 'direct-call'
+    ? (process.env.NEXT_PUBLIC_DIRECT_CALLS_ENABLED ?? process.env.NEXT_PUBLIC_LIVEKIT_ENABLED) === 'true'
+    : process.env.NEXT_PUBLIC_LIVEKIT_ENABLED === 'true' && process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED === 'true';
+  return new LiveKitConnectionService({ user, authMode, enabled: enabled && secure?.enabled!==false,
     purpose,
     ...(getConnectionId ? { getConnectionId } : {}),
     ...(secure?{requestToken:(id:string,connectionId:string,signal:AbortSignal)=>secure.api.request(purpose==='direct-call'?LIVEKIT_CALL_TOKEN_PATH:LIVEKIT_TOKEN_PATH,{method:'POST',body:purpose==='direct-call'?{callId:id,connectionId}:{roomId:id},signal})}:{}),

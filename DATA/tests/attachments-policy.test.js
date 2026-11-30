@@ -1,4 +1,4 @@
-﻿const {test}=require('node:test');
+const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {ATTACHMENT_LIMITS}=require('../../shared/attachmentPolicy.ts');
 const {LIMITS,sizeDecision,MESSAGE_LIMITS}=require('../server/attachments/validation');

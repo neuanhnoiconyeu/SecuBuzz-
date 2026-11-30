@@ -20,7 +20,7 @@ test('the AI entry point exports the integration API and no test doubles', async
   const exported = Object.keys(await import('../../src/ai/index.ts')).sort();
   assert.deepEqual(exported, [
     'AI_CONTRACT_MAX_INPUT', 'AI_CONTRACT_MAX_OUTPUT', 'AI_DISCLOSURE', 'AI_ERRORS', 'AI_ERROR_CODES', 'AI_LANGUAGES', 'AI_LIMIT_DEFAULTS',
-    'AI_SUPPORTED_MODELS', 'AI_TASKS', 'AI_TONES', 'AiConfig', 'AiConfigError', 'CONSENT_TTL_SECONDS', 'DEFAULT_AI_BASE_PATH',
+    'AI_SUPPORTED_MODELS', 'AI_TASKS', 'AI_TONES', 'AiConfig', 'AiConfigError', 'CONSENT_TTL_SECONDS', 'DEFAULT_AI_BASE_PATH', 'GeminiInputTokenCounter',
     'MemoryAiUsageStore', 'computePayloadDigest', 'createAiHttpHandler', 'loadAiConfig', 'pacificDayKey', 'secondsUntilNextPacificMidnight',
   ].sort());
   const manifest = JSON.parse(readFileSync(join(serverRoot, 'package.json'), 'utf8'));

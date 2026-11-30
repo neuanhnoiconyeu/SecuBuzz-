@@ -396,6 +396,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_VOICE_ROOMS_ENABLED: 'true' });
   (connections.createSessionLiveKitConnection as jest.Mock)
     .mockReset()
     .mockImplementation(actual.createSessionLiveKitConnection);

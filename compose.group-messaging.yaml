@@ -1,0 +1,9 @@
+# Restricted local MVP Group Messaging overlay.
+# Scope: functional local hackathon demonstration only; not public-release approval.
+# Use with the current authoritative calls overlay:
+# docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml -f compose.group-messaging.yaml up -d --wait --wait-timeout 300
+services:
+  backend:
+    environment:
+      GROUP_MESSAGING_ENABLED: "true"
+      GROUP_MESSAGING_GATE_RECORD: GR-GROUP-MESSAGING-LOCAL-MVP-20261128

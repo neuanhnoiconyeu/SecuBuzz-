@@ -126,6 +126,23 @@ test('conversation list falls back only from rejected V2 query and accepts the c
   expect(opened.participants.map(participant => participant.avatarUrl)).toEqual([null, null]);
   expect(request.mock.calls[2]![0]).toBe('/api/conversations/dm');
 });
+test('a pure v1 fallback reports an incompatible service contract instead of a cryptographic failure', async () => {
+  const alice = vector.devices.alice.userId, bob = vector.devices.bob.userId, id = vector.conversationId;
+  const v1 = { id, type: 'direct', participants: [
+    { id: alice, username: 'alice', displayName: 'Alice', avatar: 'default' },
+    { id: bob, username: 'bob', displayName: 'Bob', avatar: 'default' },
+  ], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', interactionAllowed: true };
+  const listRequest = jest.fn().mockRejectedValueOnce(new ApiError('validation'))
+    .mockResolvedValueOnce({ items: [v1], nextCursor: null });
+  const listApi = new E2eeApi({ actor: { id: alice, username: 'alice' }, request: listRequest, dispose() {} });
+  await expect(listApi.conversations()).rejects.toMatchObject({ code: 'incompatible_service' });
+
+  const detailRequest = jest.fn().mockRejectedValueOnce(new ApiError('validation'))
+    .mockResolvedValueOnce({ conversation: v1 });
+  const detailApi = new E2eeApi({ actor: { id: alice, username: 'alice' }, request: detailRequest, dispose() {} });
+  await expect(detailApi.getConversation(id)).rejects.toMatchObject({ code: 'incompatible_service' });
+});
+
 test('conversation listing retains strict V2 parsing and never falls back for authorization or malformed DTOs', async () => {
   const alice = vector.devices.alice.userId, bob = vector.devices.bob.userId;
   const dto = { id: vector.conversationId, type: 'direct', participants: [

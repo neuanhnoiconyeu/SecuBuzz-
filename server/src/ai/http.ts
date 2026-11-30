@@ -15,6 +15,7 @@ import { createConsoleLogger, safeLog } from '../realtime/logger.ts';
 import { isDemoIdentity, parseSessionResolution } from '../realtime/validation.ts';
 import { AiConfig, AiConfigError } from './config.ts';
 import { GeminiProvider } from './gemini.ts';
+import type { AiInputTokenCounter } from './tokens.ts';
 import { AI_ERRORS, AI_MAX_BODY_BYTES, aiErrorBody, DEFAULT_AI_BASE_PATH, type AiErrorCode, type AiTask } from './protocol.ts';
 import { AiService, type AiActor, type AiServiceResult } from './service.ts';
 import { MemoryAiUsageStore, ProviderBreaker, type AiUsageStore } from './usage.ts';
@@ -43,6 +44,8 @@ export interface AiHttpHandlerOptions {
   readonly csrfVerifier?: AiCsrfVerifier;
   /** Durable shared store in production. Missing → AI_NOT_CONFIGURED unless AI_LOCAL_DEV_MEMORY_QUOTA=true. */
   readonly usageStore?: AiUsageStore;
+  /** Model-specific preflight counter. Missing means generation fails closed. */
+  readonly tokenCounter?: AiInputTokenCounter;
   readonly logger?: RealtimeLogger;
   /** Default `/api/ai`. Matched against `req.originalUrl` (Express) or `req.url`. */
   readonly basePath?: string;
@@ -165,6 +168,7 @@ export function createAiHttpHandler(options: AiHttpHandlerOptions): AiHttpHandle
     requireMethods('usageStore', options.usageStore, ['reserve', 'release', 'consumeConsentNonce']);
     if (options.usageStore.kind !== 'memory' && options.usageStore.kind !== 'durable') fail('usageStore.kind must be "memory" or "durable".');
   }
+  if (options.tokenCounter !== undefined) requireMethods('tokenCounter', options.tokenCounter, ['countInputTokens']);
   if (options.logger !== undefined) requireMethods('logger', options.logger, ['log']);
   if (options.fetch !== undefined && typeof options.fetch !== 'function') fail('fetch must be a function.');
   if (options.now !== undefined && typeof options.now !== 'function') fail('now must be a function.');
@@ -183,10 +187,11 @@ export function createAiHttpHandler(options: AiHttpHandlerOptions): AiHttpHandle
   const resolver = options.sessionResolver ?? null;
   const csrfVerifier = options.csrfVerifier ?? null;
   const apiKey = config.geminiApiKey();
-  const service = config.enabled && apiKey !== null && usageStore !== null
+  const service = config.enabled && apiKey !== null && usageStore !== null && options.tokenCounter !== undefined
     ? new AiService({
       config,
       usageStore,
+      tokenCounter: options.tokenCounter,
       provider: new GeminiProvider({
         model: config.model,
         apiKey,
@@ -273,7 +278,7 @@ export function createAiHttpHandler(options: AiHttpHandlerOptions): AiHttpHandle
     if (!config.enabled) return reject(response, route, { code: 'AI_DISABLED', reason: 'disabled' }, true);
     if (!resolver || !csrfVerifier || !service) {
       const missing = !resolver ? 'session_resolver_missing' : !csrfVerifier ? 'csrf_verifier_missing'
-        : usageStore === null ? 'usage_store_missing' : 'provider_missing';
+        : usageStore === null ? 'usage_store_missing' : options.tokenCounter === undefined ? 'token_counter_missing' : 'provider_missing';
       return reject(response, route, { code: 'AI_NOT_CONFIGURED', reason: missing }, true);
     }
     const origin = request.headers.origin;

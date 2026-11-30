@@ -1,6 +1,6 @@
 # DATA schema and ERD
 
-Current working-tree schema is version 16 (`0016-customization-retention.sql`).
+Current working-tree schema is version 20 (`0020-ai-input-tpm.sql`).
 The additive group schema is documented below. The existing DB-4B key schema is unchanged:
 `0007-recipient-keys.sql` adds DeviceKeys
 (public signing/agreement points, self-signature, account ownership, stable deviceId,
@@ -109,6 +109,10 @@ Encryption metadata is stored unchanged: algorithm, version, encoding, IV, ciphe
 | 14 | `0014-voice-rooms.sql` |
 | 15 | `0015-conversation-customization.sql` |
 | 16 | `0016-customization-retention.sql` |
+| 17 | `0017-group-key-epochs.sql` |
+| 18 | `0018-ai-usage.sql` |
+| 19 | `0019-password-reset.sql` |
+| 20 | `0020-ai-input-tpm.sql` |
 
 ### Added tables
 
@@ -224,7 +228,24 @@ conversation; nickname targets and optional updater identities are user-owned
 references. These tables are included in DATA group snapshots so mutation and
 rollback checks cover V2.5 state as well as group and messaging data.
 
-## Voice Room chat persistence (V2.7)
+## Dual-history version 25 integration
+
+Both histories share identical migrations 0001-0016. The main-first history adds
+group key epochs, AI usage, password reset and AI TPM at 0017-0020, followed by
+Voice Room Chat, media, lifecycle, viewer nicknames and shared nicknames at
+0021-0025. The fullstack-first history retains its applied Voice/nickname
+0017-0021 rows and appends the DATA/Security/AI operations at 0022-0025.
+The final schema objects must be equivalent, while ledger filenames and checksums
+remain specific to the verified history. No nickname backfill is performed.
+
+Main-first forward files: `0021-voice-room-chat.sql`,
+`0022-voice-room-chat-media.sql`, `0023-voice-room-chat-lifecycle.sql`,
+`0024-viewer-conversation-nicknames.sql`, and
+`0025-shared-conversation-nicknames.sql`. Fullstack-first forward files:
+`0022-group-key-epochs.sql`, `0023-ai-usage.sql`,
+`0024-password-reset.sql`, and `0025-ai-input-tpm.sql`.
+
+## Voice Room chat persistence (V2.7 fullstack-first history)
 
 Migration `0017-voice-room-chat.sql` additively adds `VoiceRoomMessages` plus indexes
 `idx_voice_room_messages_room_seq` (`(room_id, message_seq DESC)`) and
@@ -263,3 +284,17 @@ change count for retry deduplication. All foreign keys use `ON DELETE RESTRICT`.
 The existing v19 `ConversationNicknames` and v20 `ViewerConversationNicknames` tables
 and their rows are preserved without backfill or read fallback. Nickname events are
 conversation-visible metadata and never enter E2EE `Messages` or `Attachments`.
+
+## Main-first DATA/Security/AI extensions (0017-0020)
+
+After the published upstream 0014-0016 voice-room/customization/retention objects, the reconciled lineage
+adds:
+
+- Migration 17: `GroupDeviceKeys`, `GroupKeyWraps`, `GroupMessageProofs`, and the group-domain epoch
+  columns/guards on the immutable key-epoch ledger.
+- Migration 18: `AiUsageEvents`, `AiUsageLeases`, `AiConsentNonces` with their indexes.
+- Migration 19: `PasswordResetTokens` with digest-only tokens and expiry/consumption indexes.
+- Migration 20: additive AI input-token accounting columns on `AiUsageEvents`, `AiTokenPreflights`, `AiQuotaClock` and `AiQuotaInvariantFailures`. Historical 0018 rows remain NULL; no prompt/response/credential content is stored.
+
+All are additive to the upstream schema; no published upstream migration SQL, ledger row or checksum is
+modified.

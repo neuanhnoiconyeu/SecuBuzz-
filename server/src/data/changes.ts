@@ -23,7 +23,7 @@ type Change =
   | { readonly kind: 'social' }
   | { readonly kind: 'profile' }
   | { readonly kind: 'avatar' }
-  | { readonly kind: 'keys-actor' }
+  | { readonly kind: 'keys-actor'; readonly revoked?: boolean }
   | { readonly kind: 'message-deleted'; readonly storageId: string }
   | { readonly kind: 'message-edited'; readonly storageId:string }
   | { readonly kind: 'pins'; readonly storageId: string }
@@ -72,7 +72,34 @@ const ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern: RegExp;
   { method: 'POST', pattern: /^\/api\/users\/me\/avatar\/?$/i, statuses: [200], build: () => ({ kind: 'avatar' }) },
   { method: 'DELETE', pattern: /^\/api\/users\/me\/avatar\/?$/i, statuses: [200], build: () => ({ kind: 'avatar' }) },
   { method: 'POST', pattern: /^\/api\/keys\/devices\/?$/i, statuses: [201], build: () => ({ kind: 'keys-actor' }) },
-  { method: 'POST', pattern: /^\/api\/keys\/devices\/[^/]+\/revoke\/?$/i, statuses: [200], build: () => ({ kind: 'keys-actor' }) },
+  { method: 'POST', pattern: /^\/api\/keys\/devices\/[^/]+\/revoke\/?$/i, statuses: [200], build: () => ({ kind: 'keys-actor', revoked: true }) },
+  { method: 'POST', pattern: /^\/api\/keys\/group-devices\/?$/i, statuses: [201], build: () => ({ kind: 'keys-actor' }) },
+  { method: 'POST', pattern: /^\/api\/groups\/?$/i, statuses: [200, 201], build: () => ({ kind: 'social' }) },
+  { method: 'POST', pattern: /^\/api\/groups\/invitations\/[^/]+\/accept\/?$/i, statuses: [200], build: () => ({ kind: 'social' }) },
+  { method: 'POST', pattern: /^\/api\/groups\/[^/]+\/members\/?$/i, statuses: [201], build: () => ({ kind: 'social' }) },
+  { method: 'DELETE', pattern: /^\/api\/groups\/[^/]+\/members\/[^/]+\/?$/i, statuses: [204], build: () => ({ kind: 'social' }) },
+  { method: 'POST', pattern: /^\/api\/groups\/[^/]+\/leave\/?$/i, statuses: [204], build: () => ({ kind: 'social' }) },
+  { method: 'POST', pattern: /^\/api\/groups\/[^/]+\/transfer\/?$/i, statuses: [200], build: () => ({ kind: 'social' }) },
+  { method: 'POST', pattern: /^\/api\/groups\/[^/]+\/archive\/?$/i, statuses: [200], build: () => ({ kind: 'social' }) },
+  {
+    method: 'POST',
+    pattern: /^\/api\/groups\/([^/]+)\/keys\/epochs\/?$/i,
+    statuses: [201],
+    build: (match) => {
+      let id: string;
+      try { id = decodeURIComponent(match[1] ?? ''); } catch { return null; }
+      return CONVERSATION_ID.test(id) ? { kind: 'keys-epoch', conversationId: id } : null;
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/api\/groups\/[^/]+\/messages\/([^/]+)\/?$/i,
+    statuses: [200],
+    build: (match) => {
+      try { const id = decodeURIComponent(match[1] ?? ''); return isIdentifier(id) ? { kind: 'message-deleted', storageId: id } : null; }
+      catch { return null; }
+    },
+  },
   {
     method: 'POST',
     pattern: /^\/api\/conversations\/([^/]+)\/keys\/epochs\/?$/i,
@@ -154,7 +181,7 @@ async function eachLimited<Item>(items: readonly Item[], limit: number, work: (i
   await Promise.all(lanes);
 }
 
-type RealtimeEffects = Pick<RealtimeServerHandle, 'revokeSession' | 'refreshAllAccess' | 'notifyKeysChanged' | 'setPresencePreference' | 'notifyMessageDeleted' | 'notifyMessageEdited' | 'notifyPinsChanged' | 'notifyReactionsChanged' | 'notifyConversationUpdated'> & {
+type RealtimeEffects = Pick<RealtimeServerHandle, 'revokeSession' | 'refreshAllAccess' | 'notifyKeysChanged' | 'setPresencePreference' | 'notifyMessageDeleted' | 'notifyMessageEdited' | 'notifyPinsChanged' | 'notifyReactionsChanged' | 'notifyConversationUpdated' | 'revalidateGroupDevices'> & {
   notifyVoiceRoomMessage?: RealtimeServerHandle['notifyVoiceRoomMessage'];
   notifyVoiceRoomMessageEdited?: RealtimeServerHandle['notifyVoiceRoomMessageEdited'];
   notifyVoiceRoomMessageDeleted?: RealtimeServerHandle['notifyVoiceRoomMessageDeleted'];
@@ -320,7 +347,14 @@ export function observeDataChanges(
       }
       case 'keys-actor': {
         const actor = actorOf(request);
-        if (actor) void notifyActorConversations(actor).catch(() => warn('realtime.data.keys_notify_failed', 'error'));
+        if (actor) {
+          void notifyActorConversations(actor).catch(() => warn('realtime.data.keys_notify_failed', 'error'));
+          // A device revocation must promptly close sockets bound to that device. Per-delivery
+          // authorization also fails closed, so this is a promptness hint, not the only control.
+          if (change.revoked) {
+            void effects.revalidateGroupDevices(actor.userId).catch(() => warn('realtime.data.device_revalidate_failed', 'error'));
+          }
+        }
         return;
       }
       case 'keys-epoch':

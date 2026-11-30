@@ -4,6 +4,7 @@ const { loadAuthConfig }=require('./auth/config');
 const { createAuthService }=require('./auth/service');
 const { createAuthMiddleware }=require('./auth/middleware');
 const { createAuthAdapters }=require('./auth/adapters');
+const { createPasswordResetMailer }=require('./auth/email');
 const { createAuthRouter }=require('./routes/auth');
 const { requestAllowed }=require('./auth/security');
 const { AuthError,sendError }=require('./auth/errors');
@@ -21,6 +22,7 @@ const { createReactionRouters }=require('./routes/reactions');
 const { createKeyService }=require('./e2ee/service');
 const { createKeyRouters }=require('./routes/keys');
 const { createGroupService }=require('./groups/service');
+const { createGroupKeyService }=require('./e2ee/groupService');
 const { createGroupRouter }=require('./routes/groups');
 const { createAttachmentRouters }=require('./routes/canonicalAttachments');
 const { createAttachmentService }=require('./attachments/service');
@@ -38,13 +40,40 @@ function isPlainFeatureObject(value) {
     return prototype===Object.prototype || prototype===null;
 }
 
+/** Mounts the Phase 9B AI API with DATA's authoritative session/CSRF adapters and a durable store. */
+function createDataAiHandler({db,adapters,dependencies}) {
+    try {
+        const { createAiHttpHandler, loadAiConfig, GeminiInputTokenCounter } = require('../../server/src/ai/index.ts');
+        const { createSqliteAiUsageStore } = require('./ai/usageStore');
+        const aiConfig = dependencies.aiConfig ?? loadAiConfig(process.env);
+        const usageStore = dependencies.aiUsageStore ?? (aiConfig.enabled ? createSqliteAiUsageStore(db) : null);
+        // Production integration: the countTokens adapter uses the same server-only key/fetch seam.
+        const tokenCounter = dependencies.aiTokenCounter ?? (aiConfig.enabled && aiConfig.apiKeyConfigured
+            ? new GeminiInputTokenCounter({ model: aiConfig.model, apiKey: aiConfig.geminiApiKey(), timeoutMs: aiConfig.timeoutMs,
+                ...(dependencies.aiFetch ? { fetch: dependencies.aiFetch } : {}) })
+            : undefined);
+        return createAiHttpHandler({ config: aiConfig, sessionResolver: adapters.sessionResolver,
+            csrfVerifier: adapters.csrfVerifier, ...(usageStore ? { usageStore } : {}),
+            ...(tokenCounter ? { tokenCounter } : {}),
+            ...(dependencies.aiFetch ? { fetch: dependencies.aiFetch } : {}),
+            ...(dependencies.aiNow ? { now: dependencies.aiNow } : {}),
+            ...(dependencies.aiLogger ? { logger: dependencies.aiLogger } : {}) });
+    } catch {
+        // Fixed message only: never print configuration values or secrets. Endpoints then fail closed.
+        if (process.env.AI_REMOTE_ENABLED === 'true') console.error('AI configuration unavailable; AI endpoints stay disabled.');
+        return null;
+    }
+}
+
 function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABLED_FEATURES,...dependencies}) {
     if (!isPlainFeatureObject(features)) throw new TypeError('features must be a plain object.');
     const app=express();
     app.disable('x-powered-by');
     app.set('trust proxy',false); // Rate limits always use the direct peer, never forwarded user input.
-    const auth=createAuthService({db,config,...dependencies});
+    const passwordResetMailer=dependencies.passwordResetMailer || createPasswordResetMailer(config);
+    const auth=createAuthService({db,config,...dependencies,passwordResetMailer});
     const middleware=createAuthMiddleware(auth);
+    const adapters=createAuthAdapters(auth);
     app.use((req,res,next)=>{
         res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
             'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'Referrer-Policy':'no-referrer'});
@@ -52,6 +81,14 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
     });
     app.get(['/', '/healthz'],(req,res)=>res.json({status:'ok'}));
     app.use('/api',(req,res,next)=>requestAllowed(req,config) ? next() : sendError(res,'FORBIDDEN',403));
+    // Phase A (MVP completion): one authoritative owner for /api/ai, mounted before any body parser.
+    // It reuses DATA's session resolver and CSRF verifier; a disabled or invalid configuration fails
+    // closed (AI_DISABLED / AI_NOT_CONFIGURED) instead of exposing an unauthenticated path.
+    const aiHandler=createDataAiHandler({db,adapters,dependencies});
+    app.use('/api/ai',(req,res,next)=>{
+        if(!aiHandler)return sendError(res,'FEATURE_UNAVAILABLE',503);
+        Promise.resolve(aiHandler(req,res,next)).catch(next);
+    });
     app.use('/api/auth',createAuthRouter(auth,middleware));
     // The combined DATA/realtime host installs the existing LiveKit handler here, before body parsing.
     // DATA still enforces its own Origin/transport/session/CSRF policy on every request.
@@ -79,7 +116,18 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
     const keyRouters=createKeyRouters(keys,middleware);
     app.use('/api/keys',keyRouters.devices);
     app.use('/api/conversations',keyRouters.conversations);
-    const encryptedAttachments=createEncryptedAttachmentService({db,auth,conversations,options:dependencies.attachmentOptions,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
+    // DB5-R16.2: mounted while every switch is off, so a disabled function answers 503 and not 404.
+    const featureGate=createFeatureGate({
+        groupApi:features?.groupApi===true,
+        groupMessaging:features?.groupMessaging===true,
+        attachmentApi:features?.attachmentApi===true,
+        attachments:features?.attachments
+    });
+    const runtimeFeatures=Object.freeze({ ...features, attachmentApi:featureGate.enabled('attachmentApi') });
+    const groups=createGroupService({db,auth,features:runtimeFeatures,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
+    // Group attachments reuse the same encrypted binary ledger; the group service is the
+    // authorization boundary for both direct and group attachment writes and reads.
+    const encryptedAttachments=createEncryptedAttachmentService({db,auth,conversations,groups,options:dependencies.attachmentOptions,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
     const messaging=createMessageService({recipientKeyVerifier:keys.verifier,...messageOptions,db,auth,conversations,attachments:encryptedAttachments,
         verifyKeysInTransaction:keys.verifyInTransaction,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
     const messageRouters=createMessageRouters(messaging,middleware);
@@ -95,19 +143,14 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
     app.use('/api/conversations',messageRouters.history);
     app.use('/api/conversations',createConversationRouter(conversations,middleware));
     app.use('/api/messages',messageRouters.lifecycle);
-    // DB5-R16.2: mounted while every switch is off, so a disabled function answers 503 and not 404.
-    const featureGate=createFeatureGate({
-        groupApi:features?.groupApi===true,
-        groupMessaging:features?.groupMessaging===true,
-        attachmentApi:features?.attachmentApi===true,
-        attachments:features?.attachments
-    });
-    const runtimeFeatures=Object.freeze({ ...features, attachmentApi:featureGate.enabled('attachmentApi') });
-    const groups=createGroupService({db,auth,features:runtimeFeatures,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
-    const groupMessages=createGroupMessageService({db,auth,groups,
-        ...(messageOptions.groupRecipientKeyVerifier ? {groupRecipientKeyVerifier:messageOptions.groupRecipientKeyVerifier} : {}),
+    const groupKeys=createGroupKeyService({db,auth,groups});
+    // An explicit null in messageOptions is the test harness saying "no verifier"; it must not
+    // silently receive the production verifier. Production supplies no messageOptions at all.
+    const groupVerifier=Object.hasOwn(messageOptions,'groupRecipientKeyVerifier') ? messageOptions.groupRecipientKeyVerifier : groupKeys.verifier;
+    const groupMessages=createGroupMessageService({db,auth,groups,attachments:encryptedAttachments,
+        ...(groupVerifier ? {groupRecipientKeyVerifier:groupVerifier} : {}),
         ...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
-    app.use('/api/groups',createGroupRouter({groups,groupMessages,features:groups.features},middleware));
+    app.use('/api/groups',createGroupRouter({groups,groupMessages,groupKeys,features:groups.features},middleware));
     const canonicalEnabled=featureGate.enabled('attachmentApi');
     const attachmentStorage=dependencies.storage || (canonicalEnabled
         ? createFilesystemProvider({root:features.attachments.storageDir,repositoryRoot:path.resolve(__dirname,'../..')}) : null);
@@ -145,10 +188,10 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
         // Never log raw errors, bodies, cookies, SQL, password hashes or session/CSRF material.
         return sendError(res,'INTERNAL_ERROR',500);
     });
-    return {app,auth,social,conversations,keys,messaging,groups,groupMessages,
+    return {app,auth,social,conversations,keys,groupKeys,messaging,groups,groupMessages,
         attachments:canonicalEnabled ? canonicalAttachments : encryptedAttachments,
         encryptedAttachments,canonicalAttachments,
-        features:groups.features,voiceRooms,voiceRoomChat,adapters:createAuthAdapters(auth),middleware,
+        features:groups.features,voiceRooms,voiceRoomChat,adapters,middleware,
         setDirectCallTokenHandler(handler){
             if(handler!==null&&typeof handler!=='function')throw new TypeError('Invalid direct call token handler');
             if(handler&&directCallTokens)throw new TypeError('Direct call token handler is already installed');
@@ -161,3 +204,5 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
         }};
 }
 module.exports={createApp};
+
+

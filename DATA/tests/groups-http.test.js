@@ -190,6 +190,9 @@ test('the route table is frozen, and holds only the routes that are mounted', ()
         { id: 'G23', method: 'PUT', path: '/:id/read-position', gated: true },
         { id: 'G24', method: 'POST', path: '/:id/messages/:messageId/receipts', gated: true },
         { id: 'G25', method: 'GET', path: '/:id/messages/:messageId/receipts', gated: true },
+        { id: 'G27', method: 'GET', path: '/:id/keys', gated: true },
+        { id: 'G28', method: 'POST', path: '/:id/keys/epochs', gated: true },
+        { id: 'G29', method: 'GET', path: '/:id/keys/epochs/:keyId', gated: true },
         { id: 'G01', method: 'POST', path: '/', gated: true },
         { id: 'G02', method: 'GET', path: '/', gated: true },
         { id: 'G06', method: 'POST', path: '/:id/members', gated: true },
@@ -212,6 +215,7 @@ test('the route table is frozen, and holds only the routes that are mounted', ()
     assert.deepEqual(mounted, ['GET /feature-status', 'GET /invitations', 'POST /invitations/:invitationId/accept', 'POST /invitations/:invitationId/decline',
         'GET /:id/messages', 'POST /:id/messages', 'GET /:id/messages/:messageId', 'DELETE /:id/messages/:messageId',
         'GET /:id/read-position', 'PUT /:id/read-position', 'POST /:id/messages/:messageId/receipts', 'GET /:id/messages/:messageId/receipts',
+        'GET /:id/keys', 'POST /:id/keys/epochs', 'GET /:id/keys/epochs/:keyId',
         'POST /', 'GET /', 'POST /:id/members', 'DELETE /:id/members/:userId', 'POST /:id/leave', 'PATCH /:id/members/:userId', 'POST /:id/transfer', 'POST /:id/archive',
         'GET /:id', 'PATCH /:id', 'GET /:id/members', 'POST /:id/invitations',
         'GET /:id/invitations', 'DELETE /:id/invitations/:invitationId'], 'the mounted layer stack equals the table');

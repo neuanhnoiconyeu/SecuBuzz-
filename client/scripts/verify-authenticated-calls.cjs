@@ -60,7 +60,14 @@ async function media(page, label, video) {
 async function closed(pages) {
   for (const page of pages) {
     await expect(page.getByRole('button', { name: 'Close call', exact: true })).toBeVisible({ timeout: 45000 });
-    await page.getByRole('button', { name: 'Close call', exact: true }).click();
+    // End confirmation can arrive after the first Close click. Retry until the terminal panel is dismissed.
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const close = page.getByRole('button', { name: 'Close call', exact: true });
+      if (!(await close.isVisible().catch(() => false))) break;
+      await close.click().catch(() => {});
+      await page.waitForTimeout(500);
+    }
+    await expect(page.locator('.floating-call-panel')).toHaveCount(0, { timeout: 20000 });
     // The SDK can allocate an unused replacement transport after device changes.
     // All negotiated transports must close; an idle transport has no SDP or sender tracks.
     await expect.poll(() => page.evaluate(() => window.__callTracks.every(t => t.readyState === 'ended') && window.__callPCs.every(pc => pc.connectionState === 'closed' ||
@@ -75,7 +82,7 @@ async function closed(pages) {
     // A deterministic valid Y4M source avoids host-camera availability in headless checks.
     const videoFixture = path.join(evidenceDir, 'synthetic.y4m'), width = 320, height = 240;
     const frames = [Buffer.from(`YUV4MPEG2 W${width} H${height} F15:1 Ip A1:1 C420jpeg\n`)];
-    for (let i = 0; i < 30; i++) { const pixels = Buffer.alloc(width * height * 3 / 2, 128); pixels.fill(30 + i * 6, 0, width * height); frames.push(Buffer.from('FRAME\n'), pixels); }
+    for (let i = 0; i < 600; i++) { const pixels = Buffer.alloc(width * height * 3 / 2, 128); pixels.fill(30 + i * 6, 0, width * height); frames.push(Buffer.from('FRAME\n'), pixels); }
     fs.writeFileSync(videoFixture, Buffer.concat(frames));
     browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true,
       args: ['--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + videoFixture, '--autoplay-policy=no-user-gesture-required'] });

@@ -85,7 +85,7 @@ Tests and verification:
 
 The existing default backend image was rebuilt and its Compose services refreshed
 with the existing calling overlay. No Compose configuration was changed. Named
-volumes `secubuzz-_sqlite-data` and `secubuzz-_private-storage` are unchanged;
+volumes `<APPLICATION_VOLUME>` and `<APPLICATION_VOLUME>` are unchanged;
 frontend/backend health checks pass and LiveKit remains running. Legacy recovery
 remains stopped and stash `63aba73` remains untouched.
 

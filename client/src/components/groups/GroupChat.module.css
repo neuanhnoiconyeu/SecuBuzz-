@@ -1,0 +1,59 @@
+/* Afterlife V3 — encrypted group chat */
+.chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
+  padding: 0.95rem;
+  min-height: 26rem;
+  overflow: hidden;
+}
+:global([data-theme='light']) .chat { background: #ffffff; }
+.chat::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--life-chrome, linear-gradient(90deg, #f2edf8, #8b5cf6));
+  opacity: 0.7;
+}
+.header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--color-border); }
+.header h3 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 1rem; letter-spacing: 0.02em; }
+.header p { margin: 0.25rem 0 0; font-size: 0.78rem; color: var(--color-text-muted); }
+.messages { display: flex; flex-direction: column; gap: 0.55rem; overflow-y: auto; max-height: 26rem; flex: 1; padding: 0.35rem; overscroll-behavior: contain; }
+.message {
+  border: 1px solid var(--color-border);
+  border-radius: 2px 10px 2px 10px;
+  background: var(--color-bubble);
+  padding: 0.5rem 0.7rem;
+  max-width: 42rem;
+  box-shadow: inset 0 1px 0 rgba(217, 212, 229, 0.06);
+}
+.message header { display: flex; align-items: center; gap: 0.5rem; font-size: 0.72rem; color: var(--color-text-muted); font-family: var(--font-mono, monospace); letter-spacing: 0.04em; }
+.message time { color: var(--color-text-subtle); font-variant-numeric: tabular-nums; }
+.own {
+  align-self: flex-end;
+  background: linear-gradient(135deg, var(--color-outgoing), color-mix(in srgb, var(--color-outgoing) 70%, #000));
+  border-color: var(--color-brand);
+  color: var(--color-outgoing-text);
+  border-radius: 10px 2px 10px 2px;
+}
+.own header, .own time { color: color-mix(in srgb, var(--color-outgoing-text) 78%, transparent); }
+.body { margin: 0.35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.unreadable { margin: 0.35rem 0 0; color: var(--color-warning); font-style: italic; }
+.unsend { margin-left: auto; background: none; border: 0; color: var(--color-error); cursor: pointer; padding: 0.15rem; border-radius: 2px; }
+.unsend:hover { background: var(--color-error-soft); }
+.composer { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.55rem; border-top: 1px solid var(--color-border); }
+.status { margin: 0; font-size: 0.8rem; color: var(--color-success); font-family: var(--font-mono, monospace); }
+.error { margin: 0; padding: 0.5rem 0.65rem; border: 1px solid var(--color-alert-border); border-left: 3px solid var(--color-error); border-radius: 3px; background: var(--color-error-soft); color: var(--color-alert-text); }
+.muted { color: var(--color-text-muted); font-size: 0.82rem; }
+.footnote { margin: 0; font-size: 0.72rem; color: var(--color-text-muted); line-height: 1.55; }
+.row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.files { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.files li { display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; padding: 0.35rem 0.45rem; border: 1px solid var(--color-border); border-radius: 3px; background: color-mix(in srgb, var(--color-surface) 70%, transparent); }
+.fileName { overflow-wrap: anywhere; }
+.shared { font-size: 0.82rem; border: 1px solid var(--color-border); border-radius: 3px; padding: 0.45rem 0.6rem; }
+.shared summary { cursor: pointer; font-family: var(--font-mono, monospace); letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.7rem; }

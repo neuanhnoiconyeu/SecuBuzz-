@@ -19,6 +19,7 @@ export interface AiUsageLimits {
   readonly scopePerDay: number;
   /** Active reservations per scope. One per user is fixed policy. */
   readonly maxConcurrentPerScope: number;
+  readonly scopeTokensPerMinute?: number;
 }
 
 export interface AiReservationRequest {
@@ -31,12 +32,17 @@ export interface AiReservationRequest {
   /** The lease ends here even if `release` is never called (crash safety). */
   readonly leaseExpiresAt: Date;
   readonly limits: AiUsageLimits;
+  readonly estimatedInputTokens?: number;
+  readonly reservedInputTokens?: number;
 }
 
 export type AiReservation =
   | { readonly status: 'reserved' }
   | { readonly status: 'user_busy' | 'scope_busy' }
-  | { readonly status: 'user_minute' | 'scope_minute' | 'user_day' | 'scope_day'; readonly retryAfterSeconds: number };
+  | { readonly status: 'user_minute' | 'scope_minute' | 'user_day' | 'scope_day' | 'scope_tokens'; readonly retryAfterSeconds: number }
+  | { readonly status: 'quota_invariant' };
+
+export type AiReconciliation = { readonly status: 'recorded' | 'already' | 'invariant' | 'missing' };
 
 /**
  * Contract for the Database Team's durable implementation:
@@ -56,16 +62,18 @@ export interface AiUsageStore {
   reserve(request: AiReservationRequest): Promise<AiReservation>;
   release(scope: string, reservationId: string): Promise<void>;
   consumeConsentNonce(scope: string, nonce: string, expiresAt: Date, now: Date): Promise<boolean>;
+  admitPreflight?(scope: string, userId: string, now: Date, limits: AiUsageLimits): Promise<AiReservation>;
+  reconcile?(scope: string, reservationId: string, actualInputTokens: number | null, now: Date): Promise<AiReconciliation>;
 }
 
-const RESERVATION_STATUSES = new Set(['reserved', 'user_busy', 'scope_busy', 'user_minute', 'scope_minute', 'user_day', 'scope_day']);
+const RESERVATION_STATUSES = new Set(['reserved', 'user_busy', 'scope_busy', 'user_minute', 'scope_minute', 'user_day', 'scope_day', 'scope_tokens', 'quota_invariant']);
 const MAX_RETRY_AFTER_SECONDS = 90_000;
 
 /** Validates a store result; `null` means malformed. */
 export function parseReservation(input: unknown): AiReservation | null {
   if (!isPlainObject(input) || typeof input.status !== 'string' || !RESERVATION_STATUSES.has(input.status)) return null;
   const status = input.status as AiReservation['status'];
-  if (status === 'reserved' || status === 'user_busy' || status === 'scope_busy') return { status };
+  if (status === 'reserved' || status === 'user_busy' || status === 'scope_busy' || status === 'quota_invariant') return { status };
   const seconds = input.retryAfterSeconds;
   if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < 1 || seconds > MAX_RETRY_AFTER_SECONDS) return null;
   return { status, retryAfterSeconds: seconds };
@@ -116,6 +124,10 @@ export class MemoryAiUsageStore implements AiUsageStore {
   readonly #day = new Map<string, { day: string; count: number }>();
   readonly #leases = new Map<string, Lease>();
   readonly #nonces = new Map<string, number>();
+  readonly #tokenEvents = new Map<string, { scope: string; at: number; reserved: number; actual: number | null; state: 'reserved' | 'reported' | 'unknown' }>();
+  readonly #preflights = new Map<string, number[]>();
+  readonly #clock = new Map<string, number>();
+  readonly #invariants = new Set<string>();
   #lastPrune = Number.NEGATIVE_INFINITY;
 
   constructor() {
@@ -136,6 +148,8 @@ export class MemoryAiUsageStore implements AiUsageStore {
     for (const [key, entry] of this.#day) if (entry.day !== today) this.#day.delete(key);
     for (const [id, lease] of this.#leases) if (lease.expiresAt <= now) this.#leases.delete(id);
     for (const [key, expiresAt] of this.#nonces) if (expiresAt <= now) this.#nonces.delete(key);
+    for (const [id, event] of this.#tokenEvents) if (event.at < now - 25 * 3_600_000) this.#tokenEvents.delete(id);
+    for (const [key, times] of this.#preflights) this.#preflights.set(key, times.filter(time => time >= now - 25 * 3_600_000));
   }
 
   #recent(key: string, now: number): number[] {
@@ -156,6 +170,7 @@ export class MemoryAiUsageStore implements AiUsageStore {
   async reserve(request: AiReservationRequest): Promise<AiReservation> {
     const now = request.now.getTime();
     const { limits } = request;
+    if (!this.#checkClock(request.scope, now)) return { status: 'quota_invariant' };
     this.#prune(now);
     let active = 0;
     for (const lease of this.#leases.values()) {
@@ -175,13 +190,63 @@ export class MemoryAiUsageStore implements AiUsageStore {
     const wait = (times: number[]) => Math.max(1, Math.ceil(((times[0] ?? now) + WINDOW_MS - now) / 1_000));
     if (userRecent.length >= limits.userPerMinute) return { status: 'user_minute', retryAfterSeconds: wait(userRecent) };
     if (scopeRecent.length >= limits.scopePerMinute) return { status: 'scope_minute', retryAfterSeconds: wait(scopeRecent) };
+    const maxTokens = limits.scopeTokensPerMinute ?? Number.MAX_SAFE_INTEGER;
+    const reserved = request.reservedInputTokens ?? 1;
+    const estimated = request.estimatedInputTokens ?? 0;
+    if (!Number.isSafeInteger(reserved) || reserved < 1 || reserved > maxTokens ||
+      !Number.isSafeInteger(estimated) || estimated < 0 || estimated > maxTokens) throw new TypeError('Invalid AI input-token reservation.');
+    const used = [...this.#tokenEvents.values()].filter(event => event.scope === request.scope && event.at > now - WINDOW_MS && event.at <= now)
+      .reduce((sum, event) => sum + Math.max(event.reserved, event.actual ?? 0), 0);
+    if (used + reserved > maxTokens) return { status: 'scope_tokens', retryAfterSeconds: 60 };
 
     userRecent.push(now);
     scopeRecent.push(now);
     this.#increment(userKey, day);
     this.#increment(scopeKey, day);
     this.#leases.set(request.reservationId, { scope: request.scope, userId: request.userId, expiresAt: request.leaseExpiresAt.getTime() });
+    this.#tokenEvents.set(JSON.stringify([request.scope, request.reservationId]), { scope: request.scope, at: now, reserved, actual: null, state: 'reserved' });
     return { status: 'reserved' };
+  }
+
+  #checkClock(scope: string, now: number): boolean {
+    if (this.#invariants.has(scope)) return false;
+    const previous = this.#clock.get(scope);
+    if (previous !== undefined && now < previous) { this.#invariants.add(scope); return false; }
+    this.#clock.set(scope, now);
+    return true;
+  }
+
+  async admitPreflight(scope: string, userId: string, at: Date, limits: AiUsageLimits): Promise<AiReservation> {
+    const now = at.getTime();
+    if (!this.#checkClock(scope, now)) return { status: 'quota_invariant' };
+    this.#prune(now);
+    const day = pacificDayKey(now);
+    const userKey = JSON.stringify([scope, userId]);
+    const scopeKey = JSON.stringify([scope]);
+    const userTimes = this.#preflights.get(userKey) ?? [];
+    const scopeTimes = this.#preflights.get(scopeKey) ?? [];
+    if (userTimes.filter(time => time > now - WINDOW_MS).length >= limits.userPerMinute) return { status: 'user_minute', retryAfterSeconds: 60 };
+    if (scopeTimes.filter(time => time > now - WINDOW_MS).length >= limits.scopePerMinute) return { status: 'scope_minute', retryAfterSeconds: 60 };
+    if (userTimes.filter(time => pacificDayKey(time) === day).length >= limits.userPerDay) return { status: 'user_day', retryAfterSeconds: secondsUntilNextPacificMidnight(now) };
+    if (scopeTimes.filter(time => pacificDayKey(time) === day).length >= limits.scopePerDay) return { status: 'scope_day', retryAfterSeconds: secondsUntilNextPacificMidnight(now) };
+    userTimes.push(now); scopeTimes.push(now);
+    this.#preflights.set(userKey, userTimes); this.#preflights.set(scopeKey, scopeTimes);
+    return { status: 'reserved' };
+  }
+
+  async reconcile(scope: string, reservationId: string, actualInputTokens: number | null, now: Date): Promise<AiReconciliation> {
+    if (!this.#checkClock(scope, now.getTime())) return { status: 'invariant' };
+    const event = this.#tokenEvents.get(JSON.stringify([scope, reservationId]));
+    if (!event) { this.#invariants.add(scope); return { status: 'missing' }; }
+    if (event.state !== 'reserved') {
+      if ((event.state === 'unknown' && actualInputTokens === null) || (event.state === 'reported' && event.actual === actualInputTokens)) return { status: 'already' };
+      this.#invariants.add(scope); return { status: 'invariant' };
+    }
+    if (actualInputTokens !== null && (!Number.isSafeInteger(actualInputTokens) || actualInputTokens < 0)) { this.#invariants.add(scope); return { status: 'invariant' }; }
+    event.actual = actualInputTokens;
+    event.state = actualInputTokens === null ? 'unknown' : 'reported';
+    if (actualInputTokens !== null && actualInputTokens > event.reserved) { this.#invariants.add(scope); return { status: 'invariant' }; }
+    return { status: 'recorded' };
   }
 
   async release(_scope: string, reservationId: string): Promise<void> {

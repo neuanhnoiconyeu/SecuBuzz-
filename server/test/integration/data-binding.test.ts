@@ -53,7 +53,7 @@ class FakeBinder implements ConnectionBinder {
     if (this.mode === 'hang') return new Promise(() => undefined);
     if (this.mode === 'malformed') return { store: 'not a store' } as unknown as BoundConnection;
     if (this.mode === 'null' || credentials.csrfToken !== `csrf-${actor.userId}`) return null;
-    return { store: this.storeOf(actor.userId) };
+    return { store: this.storeOf(actor.userId), groupDeviceKeyId: null };
   }
 }
 

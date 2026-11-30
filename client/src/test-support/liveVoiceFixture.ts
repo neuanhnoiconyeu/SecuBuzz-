@@ -9,12 +9,12 @@ export function deferred<T>() {
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 }
-export class TestTrack {
+export class TestTrack extends EventEmitter {
   readonly kind: 'audio' | 'video';
   stop = jest.fn();
   attach = jest.fn((element: HTMLMediaElement) => { element.srcObject = {} as MediaStream; return element; });
   detach = jest.fn((element: HTMLMediaElement) => { element.srcObject = null; return element; });
-  constructor(kind: 'audio' | 'video') { this.kind = kind; }
+  constructor(kind: 'audio' | 'video') { super(); this.kind = kind; }
 }
 export class TestPublication {
   track: TestTrack;
@@ -55,6 +55,7 @@ export class TestVoiceRoom extends EventEmitter {
     setMicrophoneEnabled: jest.Mock<Promise<TestPublication>, [boolean, unknown?]>;
     setCameraEnabled: jest.Mock<Promise<TestPublication>, [boolean]>;
     setScreenShareEnabled: jest.Mock<Promise<TestPublication>, [boolean, unknown?]>;
+    unpublishTrack: jest.Mock<Promise<TestPublication | undefined>, [TestTrack, boolean?]>;
   };
   remoteParticipants = new Map<string, TestParticipant>();
   activeSpeakers: TestParticipant[] = [];
@@ -67,10 +68,24 @@ export class TestVoiceRoom extends EventEmitter {
     this.localParticipant = Object.assign(new TestParticipant('local-identity', voiceUser.displayName), {
       setMicrophoneEnabled: jest.fn(async (enabled: boolean, _options?: unknown) => this.device('audio', enabled)),
       setCameraEnabled: jest.fn(async (enabled: boolean) => this.device('video', enabled)),
+      unpublishTrack: jest.fn(async (track: TestTrack, stopOnUnpublish = true) => {
+        const entry = [...this.localParticipant.trackPublications].find(([, publication]) => publication.track === track);
+        if (!entry) return undefined;
+        this.localParticipant.trackPublications.delete(entry[0]);
+        if (stopOnUnpublish) track.stop();
+        this.emit('localTrackUnpublished', entry[1], this.localParticipant);
+        return entry[1];
+      }),
       setScreenShareEnabled: jest.fn(async (enabled: boolean) => {
         let publication = this.localParticipant.trackPublications.get('screen');
         if (!publication) { publication = new TestPublication('video', 'local-screen'); publication.source = 'screen_share'; this.localParticipant.trackPublications.set('screen', publication); }
-        publication.isMuted = !enabled; this.emit('localTrackPublished', publication, this.localParticipant); return publication;
+        publication.isMuted = !enabled;
+        if (!enabled) {
+          this.localParticipant.trackPublications.delete('screen');
+          publication.track.stop();
+          this.emit('localTrackUnpublished', publication, this.localParticipant);
+        } else this.emit('localTrackPublished', publication, this.localParticipant);
+        return publication;
       }),
     });
   }

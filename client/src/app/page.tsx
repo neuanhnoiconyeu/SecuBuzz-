@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { RequireAuth } from '@/auth/AuthRouteGuards';
 import { AuthenticatedWorkspace } from '@/auth/AuthenticatedWorkspace';

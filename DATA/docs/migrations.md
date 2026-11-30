@@ -1,5 +1,10 @@
 # DB-1 migration and operations guide
 
+The PR #25 integration target is version 25 with two pinned migration histories.
+Read [PR #25 dual migration histories](#pr-25-dual-migration-histories) before using
+the historical version-specific procedures below. A version number alone does
+not identify an applied schema after version 16.
+
 Use Node 24 (verified with 24.20.0), the existing dependencies and the Database Team workspace:
 
 Before any migration of an existing database, satisfy the cold-backup precondition in [Version 12 group migration](#version-12-group-migration). The commands below apply pending migrations; they are not a backup procedure.
@@ -176,7 +181,34 @@ backup before deploying; existing V2 primary Docker ledgers recorded `0013`–`0
 under pre-merge names before `0013-attachment-lifecycle.sql` landed on `main` and
 require cold-backup migration/rebuild planning before startup on merged code.
 
-## V2.7 persistent Voice Room chat migration
+## PR #25 dual migration histories
+
+The first 16 migrations have identical names and checksums in both histories. The
+DATA runner pins and selects one complete history from the existing ledger;
+unknown or mixed histories fail closed. New databases use the main-first history.
+No applied migration SQL, version, filename, checksum or ledger row is rewritten.
+
+| History | Existing 0017 onward | Forward operations | Final version |
+| --- | --- | --- | --- |
+| Main-first | group epochs, AI usage, password reset, AI TPM (0017-0020) | Voice Room Chat, media, lifecycle, viewer and shared nicknames (0021-0025) | 25 |
+| Fullstack-first | Voice Room Chat, media, lifecycle, viewer and shared nicknames (0017-0021) | group epochs, AI usage, password reset, AI TPM (0022-0025) | 25 |
+
+Main-first forward files: `0021-voice-room-chat.sql`,
+`0022-voice-room-chat-media.sql`, `0023-voice-room-chat-lifecycle.sql`,
+`0024-viewer-conversation-nicknames.sql`, and
+`0025-shared-conversation-nicknames.sql`. Fullstack-first forward files:
+`0022-group-key-epochs.sql`, `0023-ai-usage.sql`,
+`0024-password-reset.sql`, and `0025-ai-input-tpm.sql`.
+
+The numbered SQL files for each historical path remain unchanged. Forward files
+implement the missing operations in dependency order. The 0017 group migration
+must precede group-key use; AI usage must precede AI TPM. Voice Room Chat must
+precede its media rebuild and lifecycle columns. Fresh nickname tables start
+empty; historical values are not inferred or backfilled. Writable DATA startup
+runs migrations automatically, so existing volumes require a separately
+approved cold-backup and isolated-upgrade rehearsal before deployment.
+
+## V2.7 persistent Voice Room chat migration (fullstack-first historical 0017-0021)
 
 `0017-voice-room-chat.sql` additively creates `VoiceRoomMessages` alongside
 `idx_voice_room_messages_room_seq` and `idx_voice_room_messages_sender_request`,
@@ -234,3 +266,19 @@ Voice Room labels use the shared values only when all of the viewer's eligible
 direct conversations agree for that person; a missing nickname counts as the
 canonical name. Conflicting self or peer names fall back to the canonical
 account display name. Voice room records retain canonical names.
+
+## Main-first DATA/Security/AI history (historical 0017-0020)
+
+The reconciliation preserves the published upstream 0014-0016 migrations unchanged. The three local
+additions are renumbered after them:
+
+| Migration | Purpose |
+| --- | --- |
+| `0017-group-key-epochs.sql` | OD-19 group key epochs and group-owned proof/wrap tables. Additive; does not change direct-message envelopes. Group messaging remains gated. |
+| `0018-ai-usage.sql` | Durable AI usage counters, concurrency leases and consent nonces. Stores no prompts, responses, provider credentials or consent secrets. |
+| `0019-password-reset.sql` | SHA-256 password-reset token digests with expiry/consumption state. No plaintext password or raw token is stored. |
+| `0020-ai-input-tpm.sql` | Additive durable AI input-token reservation/reconciliation columns and bounded quota-clock/invariant/preflight tables. Historical rows remain valid with NULL token fields; no prompt, response, credential or secret content is stored. |
+
+The runner still validates the entire contiguous history and checksums before applying anything. Existing
+local v16 ledgers that applied the pre-reconciliation local 0014-0016 names are not an ordinary v19
+upgrade path and must be rejected/restored separately.

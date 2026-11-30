@@ -12,7 +12,7 @@ test('DATA sessions issue shared-room tokens, enforce owner changes and disconne
  const config=loadLiveKitConfig({NODE_ENV:'test',LIVEKIT_ENABLED:'true',LIVEKIT_URL:'ws://localhost:7880',LIVEKIT_API_KEY:apiKey,LIVEKIT_API_SECRET:apiSecret});
  const removed:string[]=[],prepared:{name:string;maxParticipants:number}[]=[];
  config.createRoomService=()=>({async deleteRoom(name:string){removed.push(name);},async createRoom(options:{name:string;maxParticipants:number}){prepared.push(options);}} as unknown as ReturnType<typeof config.createRoomService>);
- const stack=await DataStack.start({bridge:{livekit:config}});
+ const stack=await DataStack.start({bridge:{livekit:config,voiceRoomsEnabled:true}});
  try {
   const a=await stack.person('rooms-a','Alice'),b=await stack.person('rooms-b','Bob');
   const defaults=(await a.browser.request('/api/voice/rooms')).body.items;
@@ -60,7 +60,7 @@ test('pre-join /api/voice/presence and voice-room:presence reflect live room mem
   },
  } as unknown as ReturnType<typeof config.createRoomService>);
 
- const stack=await DataStack.start({bridge:{livekit:config}});
+ const stack=await DataStack.start({bridge:{livekit:config,voiceRoomsEnabled:true}});
  try{
   const alice=await stack.person('pres-a','Alice Viewer');
   const bob=await stack.person('pres-b','Bob Speaker');

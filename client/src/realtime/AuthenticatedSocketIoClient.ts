@@ -9,20 +9,22 @@ import {parseCallSnapshot,parseCallCleared,type CallSignalingPort} from '@/calls
 import type {RealtimeEvent,RealtimeConnectionStatus} from './realtimeModel';
 import { BUZZ_SEND_EVENT, BUZZ_RECEIVED_EVENT, type BuzzEvent } from '../../../shared/buzz';
 import { buzzEvent } from './authenticatedProtocol';
-import { errorAck, incomingEnvelope, keysChanged, messageDeleted, pinsChanged, persistenceAck, presenceUpdate, receipt, SocketFailure, typingUpdate,
+import { errorAck, incomingEnvelope, incomingGroupEnvelope, keysChanged, messageDeleted, pinsChanged, persistenceAck, presenceUpdate, receipt, SocketFailure, typingUpdate,
   userProfileUpdated, voiceRoomDeletedHint, voiceRoomMessageHint, voiceRoomPresenceHint,
   type KeysChanged, type PresenceUpdate, type Receipt, type TypingUpdate, type UserProfileUpdated, type VoiceRoomDeletedHint, type VoiceRoomMessageHint, type VoiceRoomPresenceHint } from './authenticatedProtocol';
+import { parseGroupEnvelope, type GroupMessageEnvelope } from '@/groups/groupCrypto';
 
 export type LiveConnection = 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'auth_failed';
 export interface AuthenticatedSocketOptions {
   autoConnect: false; forceNew: true; multiplex: false; withCredentials: true; reconnection: false;
   retries: 0; path: '/socket.io'; addTrailingSlash: false; transports: ['websocket', 'polling']; tryAllTransports: true; timeout: number;
-  auth: { csrfToken: string };
+  auth: { csrfToken: string; groupDevice?: { groupDeviceKeyId: string; signature: string } };
 }
 export interface LiveHandlers {
   buzz?(event: BuzzEvent): void;
   connection(state: LiveConnection): void;
   message(envelope: EnvelopeV2): Promise<boolean>;
+  groupMessage?(envelope: GroupMessageEnvelope): Promise<boolean>;
   keys(event: KeysChanged): void;
   receipt(event: Receipt): void;
   typing(event: TypingUpdate): void;
@@ -79,6 +81,7 @@ export class AuthenticatedSocketIoClient {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private deadline: ReturnType<typeof setTimeout> | undefined;
   private scopes = new Map<string, Set<string>>();
+  private groupScopes = new Set<string>();
   private peers = new Set<string>();
   private buzzSeen = new Set<string>();
   private pending = new Set<() => void>();
@@ -87,7 +90,8 @@ export class AuthenticatedSocketIoClient {
   private retryNotBefore = 0;
   state: LiveConnection = 'offline';
   constructor(readonly api: SessionApi, private readonly handlers: LiveHandlers,
-    private readonly origin: string, private readonly factory: Factory = defaultFactory) {
+    private readonly origin: string, private readonly factory: Factory = defaultFactory,
+    private readonly groupDeviceProof?: (csrfToken: string) => Promise<{ groupDeviceKeyId: string; signature: string } | null>) {
     const url = new URL(origin);
     if (url.origin !== origin || url.username || url.password || (url.protocol !== 'https:' &&
       !(process.env.NODE_ENV !== 'production' && url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) throw new ApiError('unavailable');
@@ -104,7 +108,12 @@ export class AuthenticatedSocketIoClient {
     this.peers = new Set([...this.scopes.values()].flatMap(ids => [...ids].filter(id => id !== this.api.actor.id)));
     this.subscribePresence();
   }
-  private allowed(cid: string, user?: string): boolean { return this.scopes.has(cid) && (user === undefined || this.scopes.get(cid)!.has(user)); }
+  /** Group rooms are authorized by the server; the client only scopes which group events it accepts. */
+  setGroupScopes(groupIds: readonly string[]): void { this.groupScopes = new Set(groupIds); }
+  private allowed(cid: string, user?: string): boolean {
+    if (this.groupScopes.has(cid)) return true;
+    return this.scopes.has(cid) && (user === undefined || this.scopes.get(cid)!.has(user));
+  }
   private subscribePresence() {
     if (this.connected) this.socket!.volatile.emit('presence:subscribe', { userIds: [...this.peers].slice(0, 200) });
   }
@@ -145,9 +154,19 @@ export class AuthenticatedSocketIoClient {
       try { proof = exact(rawProof, ['csrfToken']); } catch { throw new ApiError('csrf_invalid'); }
       if (typeof proof.csrfToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(proof.csrfToken)) throw new ApiError('csrf_invalid');
       if (this.disposed || version !== this.generation) return;
+      const auth: { csrfToken: string; groupDevice?: { groupDeviceKeyId: string; signature: string } } = { csrfToken: proof.csrfToken };
+      if (this.groupDeviceProof) {
+        // A missing/invalid proof is not fatal for direct messaging: the server simply withholds
+        // group delivery for this connection (fail closed). The proof is re-signed per attempt.
+        try {
+          const claim = await this.groupDeviceProof(proof.csrfToken);
+          if (claim && /^[A-Za-z0-9_-]{43}$/.test(claim.groupDeviceKeyId) && /^[A-Za-z0-9_-]{86}$/.test(claim.signature)) auth.groupDevice = claim;
+        } catch { /* Leave the connection unbound; group events are refused. */ }
+        if (this.disposed || version !== this.generation) return;
+      }
       const socket = this.factory(this.origin, { autoConnect: false, forceNew: true, multiplex: false,
         withCredentials: true, reconnection: false, retries: 0, path: '/socket.io', addTrailingSlash: false, transports: ['websocket', 'polling'],
-        tryAllTransports: true, timeout: 10000, auth: { csrfToken: proof.csrfToken } });
+        tryAllTransports: true, timeout: 10000, auth });
       this.socket = socket;
       const bind = (event: string, fn: (...args: unknown[]) => void) => {
         const guarded = (...args: unknown[]) => { if (!this.disposed && version === this.generation) fn(...args); };
@@ -168,6 +187,19 @@ export class AuthenticatedSocketIoClient {
         bind(event, input => { if (!this.connected) return; try { accept(parse(input)); } catch { /* Reject malformed, unsolicited data without reflecting it in logs. */ } });
       bind('message:new', (input, acknowledge) => {
         if (!this.connected) return;
+        const versionValue = input && typeof input === 'object' && 'encryption' in input
+          ? (input as { encryption?: { version?: unknown } }).encryption?.version : undefined;
+        if (versionValue === 3) {
+          let envelope: GroupMessageEnvelope;
+          try { envelope = incomingGroupEnvelope(input); if (!this.allowed(envelope.conversationId)) return; } catch { return; }
+          void (this.handlers.groupMessage?.(envelope) ?? Promise.resolve(false)).then(accepted => {
+            if (accepted && this.connected && version === this.generation && this.allowed(envelope.conversationId) &&
+              envelope.senderId !== this.api.actor.id && typeof acknowledge === 'function') {
+              acknowledge({ conversationId: envelope.conversationId, messageId: envelope.id, status: 'delivered' });
+            }
+          }).catch(() => { /* No delivery claim after a failed decrypt or authorization check. */ });
+          return;
+        }
         let envelope: EnvelopeV2;
         try { envelope = incomingEnvelope(input); if (!this.allowed(envelope.conversationId, envelope.senderId)) return; } catch { return; }
         void this.handlers.message(envelope).then(accepted => {
@@ -252,6 +284,12 @@ export class AuthenticatedSocketIoClient {
     if (!this.allowed(envelope.conversationId)) return Promise.reject(new SocketFailure('unauthorized_conversation'));
     return this.operation('message:send', envelope, value => persistenceAck(value, envelope));
   };
+  sendGroup = (input: GroupMessageEnvelope): Promise<PersistenceAck> => {
+    let envelope: GroupMessageEnvelope; try { envelope = parseGroupEnvelope(input); } catch { return Promise.reject(new SocketFailure('invalid_payload')); }
+    if (envelope.senderId !== this.api.actor.id) return Promise.reject(new SocketFailure('actor_mismatch'));
+    if (!this.allowed(envelope.conversationId)) return Promise.reject(new SocketFailure('unauthorized_conversation'));
+    return this.operation('message:send', envelope, value => persistenceAck(value, envelope));
+  };
   read(cid: string, id: string): Promise<Receipt> {
     if (!this.allowed(cid)) return Promise.reject(new SocketFailure('unauthorized_conversation'));
     return this.operation('message:read', { conversationId: cid, messageId: id }, value => {
@@ -280,7 +318,7 @@ export class AuthenticatedSocketIoClient {
     if (this.disposed) return;
     for (const cid of this.typingAt.keys()) this.stopTyping(cid);
     this.disposed = true; this.generation++; if (this.timer) clearTimeout(this.timer); this.clearSocket();
-    this.scopes.clear(); this.peers.clear();
+    this.scopes.clear(); this.groupScopes.clear(); this.peers.clear();
     this.buzzSeen.clear();
     this.callListeners.clear();this.voiceRoomListeners.clear();this.profileListeners.clear();this.statusListeners.clear();
   }

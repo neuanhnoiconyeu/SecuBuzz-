@@ -1,0 +1,33 @@
+# Phase J — Feature Activation Matrix
+
+Date: 2026-11-27
+Authoritative runtime: merged-source v19 at `http://localhost:3001`
+No authoritative gate was activated during Phase J.
+
+| Feature | Implementation | Authoritative runtime | Local acceptance | Required gate / environment | Security / external prerequisites | Activation procedure | Rollback | Assessment |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Group Management | Implemented and verified isolated | Off | Submission MVP 43/43; DATA group suites pass | `GROUPS_API_ENABLED=true` + approved gate record + limits | `GR-GROUP-MANAGEMENT-2026-11-23` stage approval; owner runtime authorization; production Gate_Record acknowledgement | Set approved switches/config, restart, verify create/invite/member/rename/leave/reload; monitor | Disable `GROUPS_API_ENABLED`, restore previous config; preserve data | **CONDITIONAL GO** after owner activation |
+| Group Messaging / E2EE | Implemented and verified isolated | Off | Group browser 43/43, group DATA/server suites, review package prepared | `GROUPS_API_ENABLED=true` and `GROUP_MESSAGING_ENABLED=true` + GROUP-MESSAGING Gate_Record | OP-10 independent review, MVP-SR-004 owner decision, group gate, activation monitoring | Apply approved gate record; enable both switches in intended environment; run group acceptance and revocation tests | Disable group messaging first, then group API; preserve data/evidence | **NO-GO** pending OP-10/SR004/gate |
+| Encrypted File Sharing (main) | Implemented and verified | Active | Submission MVP 43/43; attachment DATA suites | Main path active; no canonical DB6 switch required | Existing auth/attachment policy; no new deletion policy | Already active; verify file limits, download auth and File Center | Disable via normal feature/deployment rollback; preserve files/volumes | **GO** for restricted MVP |
+| Canonical DB-6B Attachment API | Implemented, alternate path | Off / deferred | Attachment canonical/DB6 tests pass isolated | `ATTACHMENTS_API_ENABLED=true` + all attachment settings + gate record | DB6 storage/quota/retention/policy review; owner approval; no main-path replacement without migration plan | Configure all settings and gate record; restart; verify canonical upload/download/search/quotas/retention | Disable attachment API; keep main encrypted path; restore previous config; preserve volumes | **NO-GO / DEFERRED** |
+| Gemini AI Remote | Implemented, mocked tests | Off; real workspace AI Hub wired with truthful unavailable state | AI client/server tests use mocks; no live provider | `AI_REMOTE_ENABLED=true`, `NEXT_PUBLIC_AI_REMOTE_READY=true`, key/model/project quotas/consent/origins | Owner terms/budget, real project RPM/RPD, consent secret, exact origins, data-disclosure approval, live smoke | Configure server, verify config report, small authorized live smoke, enable client flag, monitor quotas/breaker | Disable remote flags, keep AI Hub unavailable/demo; rotate/revoke key if needed | **CONDITIONAL GO** after credentials/owner |
+| Direct Voice Calls | Implemented, local tests/mocks | Off | Call unit/UI/media tests pass; no live LiveKit | `LIVEKIT_ENABLED=true` + client call flags + LiveKit URL | LiveKit hosting/credentials/WSS/TURN, CSP, two-device hardware acceptance, owner approval; transport encryption only, not media E2EE | Configure LiveKit; enable flags; run two-device call acceptance; monitor | Disable LiveKit/direct-call flags; terminate rooms; preserve data | **CONDITIONAL GO** after external/hardware |
+| Direct Video Calls | Implemented with same stack | Off | UI/media/local tests | Same as direct voice | Same as direct voice; camera/hardware acceptance | Same as direct voice | Same as direct voice | **CONDITIONAL GO** |
+| Screen Sharing | Implemented in call UI | Off | Component/media tests | Same as direct calls | Screen-capture permission/browser support; hardware acceptance | Enable with direct calls; test start/stop/denial/end cleanup | Disable calls or stop sharing; cleanup | **CONDITIONAL GO** with calls |
+| Voice Rooms | Implemented catalog/auth/UI; media gated | Off | Room catalog/auth/UI and DATA voice-room tests | `LIVEKIT_ENABLED=true` + client flags + LiveKit | LiveKit hosting; room access policy; hardware acceptance | Configure LiveKit; decide community/group access; enable; test join/leave/revocation | Disable media flags/gate; leave room catalog active or disable; preserve data | **CONDITIONAL GO / OWNER POLICY** |
+| Password Recovery Email | Implemented; capture provider verified | API/UI active; delivery disabled | DATA reset tests, client reset page/API tests | `PASSWORD_RESET_EMAIL_PROVIDER=resend`, Resend key/from/app origin | Verified sender/domain, HTTPS, server-only key, real-email smoke authorization; no E2EE recovery claim | Configure Resend, run capture then authorized real-email smoke, monitor generic responses | Disable provider/env; remove key; reset links expire; preserve accounts | **CONDITIONAL GO** after Resend setup |
+| Conversation Customization | Implemented and verified | Active in v19 | v2 contract/client/server/migration tests | No additional gate; migration 0015 | Existing authorization/retention schema; no new content-deletion policy | Already active; verify preferences persist/reload | Revert to previous image/config; migration is forward-only, do not edit ledger | **GO** for restricted MVP |
+| Retention | Schema/cleanup facilities exist; canonical cleanup off | No deletion policy activated | Migration 0016 and canonical retention tests | `ATTACHMENTS_API_ENABLED` only for canonical cleanup | Owner retention/deletion/DPA decision; retention must not delete existing content without approval | Define policy/config; backup; enable only with approval; monitor | Disable retention/canonical API; restore config; preserve backups | **NO-GO / DEFERRED** |
+| Media E2EE | Not implemented | Off | N/A | Separate project | New protocol/security review; cannot claim E2EE | Do not activate or claim | N/A | **NOT IMPLEMENTED** |
+
+## Overall release assessment
+
+- **Restricted submission MVP, current gates off:** **GO** for the tested restricted scope.
+- **Group management activation:** **CONDITIONAL GO** after owner gate/config.
+- **Group messaging:** **NO-GO** until OP-10, SR004 and gate approval.
+- **AI remote, direct calls, Voice Rooms, real recovery email:** **CONDITIONAL GO** after external
+  credentials/setup and owner acceptance.
+- **Full public MVP / production deployment:** **NO-GO** until the owner decisions and external
+  prerequisites are closed.
+
+No activation was performed merely because isolated tests pass.

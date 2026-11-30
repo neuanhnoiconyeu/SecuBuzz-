@@ -9,7 +9,7 @@ only. Historical checkpoint before the subsequently accepted INFRA-01C.
 - Checkout: isolated Git worktree on the branch above.
 - Base: `d7cd40aafcf8f432d17d3f4a85abb26d19fa9bc3`, matching both cached
   `origin/main` and the read-only remote `refs/heads/main` check before creation.
-- Disposable Compose project: `secubuzz-infra01b-mwpe8fih`.
+- Disposable Compose project: `<APPLICATION_VOLUME>`.
 - No pre-existing containers or volumes had this project label before startup.
 - Host port 3001 was free; no pre-existing process was stopped.
 
@@ -20,7 +20,7 @@ only. Historical checkpoint before the subsequently accepted INFRA-01C.
 - Runtime in both containers: Node v24.20.0, UID 1000.
 - Base: `node:24.20.0-bookworm-slim`.
 - Verified multi-platform digest:
-  `sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e`.
+  `sha256:[snapshot digest withheld]`.
 - Client, server, and DATA Linux `npm ci --include=dev` completed using their
   unchanged lockfiles: 750, 99, and 105 installed packages respectively.
 - Docker-only npm policy explicitly allows the required better-sqlite3, argon2,
@@ -41,7 +41,7 @@ only. Historical checkpoint before the subsequently accepted INFRA-01C.
 | Native modules | Both packages' better-sqlite3 loaded and queried independent in-memory databases; DATA argon2 loaded |
 | Sibling protocol source | DATA resolved the server's genuine recipient-key verifier |
 | Fresh canonical migration ledger | Versions 1, 2, 3, 4, 5, 6, 7, with filenames/checksums matching canonical migration files |
-| Database location | `/var/lib/secubuzz/sqlite/database.sqlite` in this project's named volume |
+| Database location | `/var/lib/application-data` in this project's named volume |
 | Journal mode | WAL |
 | Accounts | 0; no fixtures or real account data imported |
 | Private directory permissions | Both persistent roots writable by UID 1000, mode 0700 |
@@ -59,7 +59,7 @@ reports existing dependency deprecations. Dependencies/application source were
 not updated to suppress them.
 
 The smoke script was piped into each container with explicit
-`SECUBUZZ_DOCKER_SMOKE=true` and the corresponding role. Its database connection
+`<APPLICATION_VOLUME>=true` and the corresponding role. Its database connection
 was read-only and targeted only the newly created Docker volume. No application
 startup/migration module was invoked by the smoke helper itself.
 
@@ -87,8 +87,8 @@ pushed, or published.
 The disposable containers were gracefully stopped. Project cleanup uses `down`
 without `-v`, retaining these two volumes:
 
-- `secubuzz-infra01b-mwpe8fih_sqlite-data`
-- `secubuzz-infra01b-mwpe8fih_private-storage`
+- `<APPLICATION_VOLUME>`
+- `<APPLICATION_VOLUME>`
 
 Built project images are also retained. No existing volumes are deleted.
 

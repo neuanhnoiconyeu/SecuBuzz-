@@ -1,0 +1,33 @@
+{
+	admin off
+	auto_https off
+}
+
+:{$PORT} {
+	encode zstd gzip
+
+	# The platform edge terminates TLS; browsers only honour HSTS over that HTTPS response.
+	header Strict-Transport-Security "max-age=15552000"
+
+	# Same-origin API, health and Socket.IO. The backend is never published directly.
+	handle /healthz* {
+		reverse_proxy 127.0.0.1:5000 {
+			header_up X-Forwarded-Proto https
+		}
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:5000 {
+			header_up X-Forwarded-Proto https
+		}
+	}
+	handle /socket.io* {
+		reverse_proxy 127.0.0.1:5000 {
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	# Next.js production server for pages and assets.
+	handle {
+		reverse_proxy 127.0.0.1:3001
+	}
+}

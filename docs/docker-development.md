@@ -23,6 +23,21 @@ installs, copied environment files, secrets, and database imports are not needed
 Initial image builds need registry, npm, and Debian package-network access.
 If port 3001 is occupied, identify its owner; do not stop unrelated processes.
 
+## Local direct calls
+
+The authoritative local direct-call overlay is:
+
+```powershell
+node docker/init-livekit.cjs   # only if credentials are absent
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml up -d --wait --wait-timeout 300
+```
+
+It adds a pinned local LiveKit `1.13.11` service on loopback ports `7880/7881` TCP
+and `7882/udp`. Community Voice Rooms are active locally through the dedicated
+voice-rooms overlay; physical two-device acceptance remains pending before public
+release. Use base `compose.yaml` only to return to the non-calling runtime; preserve
+v20 volumes and never restore v19. Media is transport-encrypted, not E2EE.
+
 ```powershell
 docker compose logs --tail 80 backend frontend
 docker compose stop
@@ -150,14 +165,14 @@ Key settings:
 | `NODE_ENV` | `development` |
 | `DATA_ROOT` | `/workspace/DATA` |
 | `HOST` / `PORT` | `127.0.0.1` / `5000` |
-| `DB_PATH` | `/var/lib/secubuzz/sqlite/database.sqlite` |
+| `DB_PATH` | `/var/lib/application-data` |
 | `DB_BUSY_TIMEOUT_MS` | `5000` |
 | `AUTH_ALLOWED_ORIGINS` | `http://localhost:3001` |
 | `AUTH_ALLOW_HTTP_LOCAL` | `true`, as already supported for loopback development |
 | `AUTH_SESSION_TTL_SECONDS` | `28800` |
 | `AUTH_TRUST_PROXY_IPS` | empty |
 | `AUTH_BACKEND_URL` | `http://127.0.0.1:5000`, frontend server only |
-| `ATTACHMENT_STORAGE_DIR` | `/var/lib/secubuzz/attachments`, reserved |
+| `ATTACHMENT_STORAGE_DIR` | `/var/lib/application-data`, reserved |
 
 Existing independent realtime-contract, attachment, LiveKit, and AI gates remain
 disabled. The authenticated DM workspace uses the browser's own origin directly.
@@ -269,8 +284,8 @@ $backendId = docker compose -p $project ps -q backend
 if (-not $backendId) { throw 'Select an existing running project first.' }
 $backend = (docker inspect $backendId | ConvertFrom-Json)[0]
 $helperImage = $backend.Image
-$sqliteVolume = ($backend.Mounts | Where-Object Destination -eq '/var/lib/secubuzz/sqlite').Name
-$privateVolume = ($backend.Mounts | Where-Object Destination -eq '/var/lib/secubuzz/attachments').Name
+$sqliteVolume = ($backend.Mounts | Where-Object Destination -eq '/var/lib/application-data').Name
+$privateVolume = ($backend.Mounts | Where-Object Destination -eq '/var/lib/application-data').Name
 if (-not $sqliteVolume -or -not $privateVolume) { throw 'Expected named mounts missing.' }
 $backup = Join-Path (Get-Location) ('docker/backups/' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $backup | Out-Null
@@ -307,7 +322,7 @@ application/migration revision. Inspect trusted archives and their SHA-256 value
 before extracting them. Never extract over the source volumes or a running DB.
 
 ```powershell
-$restoreProject = 'secubuzz-restore-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+$restoreProject = '<APPLICATION_VOLUME>' + [guid]::NewGuid().ToString('N').Substring(0,8)
 $restoredSqlite = "${restoreProject}_sqlite-data"
 $restoredPrivate = "${restoreProject}_private-storage"
 $existingVolumes = @(docker volume ls --format '{{.Name}}')
@@ -322,7 +337,7 @@ docker run --rm --network none --user 0:0 --entrypoint tar --mount "type=volume,
 if ($LASTEXITCODE -ne 0) { throw 'SQLite restore failed.' }
 docker run --rm --network none --user 0:0 --entrypoint tar --mount "type=volume,source=$restoredPrivate,target=/volume" --mount "type=bind,source=$backup,target=/backup,readonly" $helperImage --numeric-owner --same-owner -C /volume -xpf /backup/private-storage.tar
 if ($LASTEXITCODE -ne 0) { throw 'Private-storage restore failed.' }
-Get-Content -Raw docker/database-check.cjs | docker run --rm -i --network none --user 1000:1000 --entrypoint node -e SECUBUZZ_DOCKER_VALIDATION=true -e DB_PATH=/var/lib/secubuzz/sqlite/database.sqlite --mount "type=volume,source=$restoredSqlite,target=/var/lib/secubuzz/sqlite" $helperImage --input-type=commonjs
+Get-Content -Raw docker/database-check.cjs | docker run --rm -i --network none --user 1000:1000 --entrypoint node -e <APPLICATION_VOLUME>=true -e DB_PATH=/var/lib/application-data --mount "type=volume,source=$restoredSqlite,target=/var/lib/application-data" $helperImage --input-type=commonjs
 if ($LASTEXITCODE -ne 0) { throw 'Restored DB integrity/ledger/permissions check failed.' }
 ```
 
@@ -401,11 +416,11 @@ localhost cookies have the origin/port limitations described above.
 Use a unique disposable project name and keep it identical for all commands:
 
 ```powershell
-$smokeProject = 'secubuzz-infra01b-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+$smokeProject = '<APPLICATION_VOLUME>' + [guid]::NewGuid().ToString('N').Substring(0,8)
 docker compose -p $smokeProject config --quiet
 docker compose -p $smokeProject up --build -d --wait --wait-timeout 180
-Get-Content -Raw docker/smoke.cjs | docker compose -p $smokeProject exec -T -e SECUBUZZ_DOCKER_SMOKE=true -e SECUBUZZ_DOCKER_SMOKE_ROLE=backend backend node --input-type=commonjs
-Get-Content -Raw docker/smoke.cjs | docker compose -p $smokeProject exec -T -e SECUBUZZ_DOCKER_SMOKE=true -e SECUBUZZ_DOCKER_SMOKE_ROLE=frontend frontend node --input-type=commonjs
+Get-Content -Raw docker/smoke.cjs | docker compose -p $smokeProject exec -T -e <APPLICATION_VOLUME>=true -e <APPLICATION_VOLUME>=backend backend node --input-type=commonjs
+Get-Content -Raw docker/smoke.cjs | docker compose -p $smokeProject exec -T -e <APPLICATION_VOLUME>=true -e <APPLICATION_VOLUME>=frontend frontend node --input-type=commonjs
 docker compose -p $smokeProject logs --tail 80 backend frontend
 docker compose -p $smokeProject down
 ```
@@ -430,7 +445,7 @@ Recorded results: [INFRA-01B smoke verification](infra-01b-smoke-results.md).
 Further validation: [INFRA-01C acceptance results](infra-01c-acceptance-results.md).
 Normal startup needs only Docker. The additional Windows browser acceptance
 tools require Node 24, the locked client test dependencies and Chrome. Use a
-unique disposable project and `SECUBUZZ_DOCKER_EVIDENCE_DIR` beneath
+unique disposable project and `<APPLICATION_VOLUME>` beneath
 `docker/artifacts/` to retain independent evidence and browser profiles.
 
 ## Build fresh Linux validation images
@@ -441,14 +456,14 @@ your running application's images. Run only the required group; accepted suites
 do not need to be repeated for documentation changes.
 
 ```powershell
-$validationProject = 'secubuzz-validation-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+$validationProject = '<APPLICATION_VOLUME>' + [guid]::NewGuid().ToString('N').Substring(0,8)
 docker compose -p $validationProject build backend frontend
 if ($LASTEXITCODE -ne 0) { throw 'Application image build failed.' }
 docker build -f docker/validation.Dockerfile --build-arg "FRONTEND_IMAGE=${validationProject}-frontend:latest" --build-arg "BACKEND_IMAGE=${validationProject}-backend:latest" -t "${validationProject}-runner:latest" .
 if ($LASTEXITCODE -ne 0) { throw 'Validation image build failed.' }
 $evidence = Join-Path (Get-Location) ('docker/artifacts/' + $validationProject)
 New-Item -ItemType Directory -Path $evidence | Out-Null
-docker run --rm --init --network none --shm-size=1g --mount "type=bind,source=$evidence,target=/evidence" -e SECUBUZZ_DOCKER_VALIDATION=true "${validationProject}-runner:latest" node docker/validate.cjs browser
+docker run --rm --init --network none --shm-size=1g --mount "type=bind,source=$evidence,target=/evidence" -e <APPLICATION_VOLUME>=true "${validationProject}-runner:latest" node docker/validate.cjs browser
 if ($LASTEXITCODE -ne 0) { throw 'Browser validation failed; inspect private evidence.' }
 ```
 
@@ -458,3 +473,22 @@ ports and synthetic databases; they do not use your running Compose DB. Browser
 and SQLite fixture artifacts remain private under the ignored evidence path.
 The Dockerfile integrity guards must succeed; a damaged/empty test image is not
 valid evidence. No host Node installation is needed for these Linux groups.
+
+## Community Voice Rooms (active local)
+
+```powershell
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml -f compose.group-messaging.yaml -f compose.voice-rooms.yaml up -d --wait --wait-timeout 300
+```
+
+Community Voice Rooms are active for restricted local use. Physical two-device acceptance remains
+pending before public release. Roll back by removing this overlay; direct calls and v20 data remain. Password-recovery capture testing is isolated and never sends real email.
+
+## Group Messaging local MVP (active)
+
+```powershell
+docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml -f compose.group-messaging.yaml -f compose.voice-rooms.yaml up -d --wait --wait-timeout 300
+```
+
+Group Messaging is restricted to the local MVP; SR004 is deferred and OP-10 is not passed. Direct
+calls/screen sharing remain in the calls overlay. Voice Rooms are active locally; physical
+acceptance remains pending.

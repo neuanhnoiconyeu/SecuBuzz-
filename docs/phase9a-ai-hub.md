@@ -1,6 +1,6 @@
 # Phase 9A — AI Hub and @Secu frontend foundation
 
-Implemented in `D:\Projects\SecuBuzz-` on `chuong-fullstack`, starting at `4578429` (merged Phase 8.7C). This is a frontend foundation with an honest offline demo. No real AI API, backend adapter, production message persistence, security agent or recipient-key feature was added.
+Implemented in `<LOCAL_PATH>` on `chuong-fullstack`, starting at `4578429` (merged Phase 8.7C). This is a frontend foundation with an honest offline demo. No real AI API, backend adapter, production message persistence, security agent or recipient-key feature was added.
 
 ## Workspace and UI
 

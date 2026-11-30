@@ -213,6 +213,8 @@ export function useLiveRoomMedia(service: LiveKitConnectionService | null, user:
         }
       }
 
+      const liveScreen = (person: Participant) => [...person.videoTrackPublications.values()].reverse()
+        .find(publication => publication.source === 'screen_share' && !publication.isMuted && Boolean(publication.track) && publication.track?.mediaStreamTrack?.readyState !== 'ended')?.track;
       const participant = (person: Participant, isLocal: boolean): VoiceParticipant => {
         const displayName = isLocal ? currentUser.current.displayName : person.name?.trim().slice(0, 160) || `Participant ${person.identity.slice(0, 8)}`;
         const meta = isLocal
@@ -253,7 +255,7 @@ export function useLiveRoomMedia(service: LiveKitConnectionService | null, user:
         audio: remotes.flatMap((person) => [...person.audioTrackPublications.values()].flatMap((publication) =>
           publication.track?.kind === 'audio' ? [{ id: `${person.identity}:${publication.trackSid}`, participantId: person.identity, track: publication.track as RemoteAudioTrack }] : [])),
         microphoneEnabled: room.localParticipant.isMicrophoneEnabled, cameraEnabled: room.localParticipant.isCameraEnabled,
-        screenShareEnabled: Boolean(room.localParticipant.isScreenShareEnabled),
+        screenShareEnabled: Boolean(liveScreen(room.localParticipant)),
         needsPlayback: playbackBlocked.current || !room.canPlaybackAudio });
     };
     refresh.current = update;
@@ -342,6 +344,22 @@ export function useLiveRoomMedia(service: LiveKitConnectionService | null, user:
       if (enabled && !(device === 'audio' ? room.localParticipant.isMicrophoneEnabled : device === 'screen' ? room.localParticipant.isScreenShareEnabled : room.localParticipant.isCameraEnabled)) {
         throw new Error('Device did not start.');
       }
+      if (device === 'screen' && enabled) {
+        const publication = [...room.localParticipant.videoTrackPublications.values()].reverse()
+          .find(candidate => candidate.source === 'screen_share' && Boolean(candidate.track) && candidate.track?.mediaStreamTrack?.readyState !== 'ended');
+        const localTrack = publication?.track as LocalVideoTrack | undefined;
+        const mediaStreamTrack = localTrack?.mediaStreamTrack;
+        // The browser picker can end capture outside the app (native Stop sharing or source loss).
+        const screenEnded = () => {
+          if (operation !== generation.current || service?.getRoom()?.media !== room) return;
+          setPending(previous => ({ ...previous, screen: false }));
+          if (localTrack) void room.localParticipant.unpublishTrack(localTrack, false).catch(() => {});
+          void room.localParticipant.setScreenShareEnabled(false).catch(() => {});
+          refresh.current();
+        };
+        mediaStreamTrack?.addEventListener('ended', screenEnded, { once: true });
+        localTrack?.once('ended', screenEnded);
+      }
       refresh.current();
     } catch (failure) {
       if (operation === generation.current) {
@@ -387,7 +405,9 @@ export function useLiveRoomMedia(service: LiveKitConnectionService | null, user:
   const toggleDevice = async (device: Device) => {
     const room = service?.getRoom()?.media;
     if (!room) return;
-    const enabled = device === 'audio' ? room.localParticipant.isMicrophoneEnabled : device === 'screen' ? room.localParticipant.isScreenShareEnabled : room.localParticipant.isCameraEnabled;
+    const liveScreen = [...room.localParticipant.videoTrackPublications.values()]
+      .some(publication => publication.source === 'screen_share' && Boolean(publication.track) && publication.track?.mediaStreamTrack?.readyState !== 'ended');
+    const enabled = device === 'audio' ? room.localParticipant.isMicrophoneEnabled : device === 'screen' ? liveScreen : room.localParticipant.isCameraEnabled;
     if (!enabled && service?.getSnapshot().status !== 'connected') return;
     await setDevice(device, !enabled, generation.current);
   };

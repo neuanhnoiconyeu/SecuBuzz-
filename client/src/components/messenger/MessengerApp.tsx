@@ -1,8 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Minus, Square, Terminal, X } from 'lucide-react';
-import { BrandIcon, BrandLogo } from '@/components/branding';
+import { ChevronDown, Terminal } from 'lucide-react';
 import YahooChatWindow from '@/components/YahooChatWindow';
 import { ConversationSidebar } from '@/components/messenger/ConversationSidebar';
 import { MainNavigation } from '@/components/messenger/MainNavigation';
@@ -12,6 +11,7 @@ import { ProfileDialog } from '@/components/profile/ProfileDialog';
 import { FriendsPage } from '@/components/friends/FriendsPage';
 import type { MessengerSection } from '@/components/messenger/MainNavigation';
 import { Button, Dialog, Surface } from '@/components/ui';
+import { AfterlifeScene, PixelBadge } from '@/components/afterlife/AfterlifeUI';
 import { AIHub } from '@/components/ai/AIHub';
 import { VoiceRoomsSidebar } from '@/components/voice/VoiceRoomsSidebar';
 import { VoiceRoomPanel } from '@/components/voice/VoiceRoomPanel';
@@ -226,14 +226,37 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
 
   const showConversationsOnMobile = () => setMobileListOpen(true);
 
+  const sessionDiagnostics = activeConversation ? (
+    <details className="debug-console">
+      <summary className="debug-summary">
+        <Terminal size={15} aria-hidden="true" />
+        <span>System log</span>
+        <RealtimeStatus status={realtimeState.status} demo />
+        <ChevronDown size={14} className="debug-chevron" aria-hidden="true" />
+      </summary>
+      <div className="debug-log" role="region" aria-label="System log" aria-live="polite">
+        <div>&gt; LOCAL DEMO TRANSPORT READY</div>
+        {lastBuzz && <div className="debug-alert">&gt; {lastBuzz}</div>}
+        {messageLog.slice(-3).map((log, index) => (
+          <div key={`${log}-${index}`} className="debug-entry">&gt; {log}</div>
+        ))}
+        <RealtimeDemoControls client={session.realtime} conversations={conversations} activeConversationId={activeConversationId} status={realtimeState.status} />
+        {activeConversation.type === 'direct' && <DirectCallPreviewControls disabled={!callAvailable}
+          onIncoming={(kind) => startDirectCall(kind, 'incoming')} />}
+      </div>
+    </details>
+  ) : null;
+
   return (
-    <main className="app-shell">
-      <div className="messenger-app">
+    <main className="app-shell" data-afterlife>
+      <AfterlifeScene variant="app" />
+      <div className="messenger-app messenger-app--rail">
         <div className="messenger-window-chrome">
-          <BrandLogo variant="compact" size="sm" decorative />
-          <span className="messenger-window-controls" aria-hidden="true">
-            <Minus size={12} /><Square size={10} /><X size={12} />
-          </span>
+          <div className="al3-window-chrome-copy">
+            <span className="al3-titlebar-brand">Afterlife</span>
+            <span className="al3-titlebar-sub">SecuBuzz</span>
+          </div>
+          <span className="al3-window-chrome-status" aria-hidden="true">Local demo</span>
         </div>
         <MainNavigation
           activeSection={activeSection}
@@ -242,6 +265,9 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
           profileLoading={profileLoading}
           onOpenProfile={() => setProfileOpen(true)}
           pendingRequestCount={friends.isStale ? 0 : friends.snapshot.incomingRequests.length}
+          mode={session.user.isDemo ? 'local-demo' : 'remote'}
+          {...(onLogout ? { onSignOut: () => void onLogout() } : {})}
+          isSigningOut={isLoggingOut}
         />
 
         <section id="chats" className="messenger-chat-section" hidden={activeSection !== 'chats'} aria-label="Chats">
@@ -250,10 +276,14 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
             activeConversationId={selectedVoiceRoom ? null : activeConversationId}
             mobileListOpen={mobileListOpen}
             onSelect={handleSelectConversation}
-            voiceRooms={<VoiceRoomsSidebar selectedRoomId={selectedVoiceRoomId} joinedRoomId={voiceRooms.joinedRoomId}
-              onLeave={voiceRooms.leave} onSelect={(roomId) => {
-                setSelectedVoiceRoomId(roomId); setMobileListOpen(false); setActiveSection('chats');
-              }} />}
+            onNewConversation={() => setActiveSection('friends')}
+            voiceRooms={<>
+              <VoiceRoomsSidebar selectedRoomId={selectedVoiceRoomId} joinedRoomId={voiceRooms.joinedRoomId}
+                onLeave={voiceRooms.leave} onSelect={(roomId) => {
+                  setSelectedVoiceRoomId(roomId); setMobileListOpen(false); setActiveSection('chats');
+                }} />
+              {sessionDiagnostics ? <div className="conversation-diagnostics">{sessionDiagnostics}</div> : null}
+            </>}
           />
 
           {selectedVoiceRoom && <div className="messenger-main-column voice-main-column">
@@ -272,9 +302,10 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
             </div>}
             {isEmpty ? (
               <section className="messenger-empty-state" role="status">
-                <BrandIcon size="lg" decorative />
+                <span className="al3-empty-mascot" aria-hidden="true" />
                 <h1 className="display-heading display-heading--empty">No conversations available</h1>
                 <p>Local demo conversations will appear here when available.</p>
+                <Button variant="outline" size="sm" onClick={() => setActiveSection('friends')}>Find friends</Button>
               </section>
             ) : activeConversation ? (
               <>
@@ -312,31 +343,13 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
                   {...(aiProvider.acceptsMessengerContent === false ? {} : { onRequestAI: requestAI })}
                 />
                 </fieldset>
-
-                <details className="debug-console">
-                  <summary className="debug-summary">
-                    <Terminal size={15} aria-hidden="true" />
-                    <span>System log</span>
-                    <RealtimeStatus status={realtimeState.status} demo />
-                    <ChevronDown size={14} className="debug-chevron" aria-hidden="true" />
-                  </summary>
-                  <div className="debug-log" role="region" aria-label="System log" aria-live="polite">
-                    <div>&gt; LOCAL DEMO TRANSPORT READY</div>
-                    {lastBuzz && <div className="debug-alert">&gt; {lastBuzz}</div>}
-                    {messageLog.slice(-3).map((log, index) => (
-                      <div key={`${log}-${index}`} className="debug-entry">&gt; {log}</div>
-                    ))}
-                    <RealtimeDemoControls client={session.realtime} conversations={conversations} activeConversationId={activeConversationId} status={realtimeState.status} />
-                    {activeConversation.type === 'direct' && <DirectCallPreviewControls disabled={!callAvailable}
-                      onIncoming={(kind) => startDirectCall(kind, 'incoming')} />}
-                  </div>
-                </details>
               </>
             ) : (
               <section className="messenger-empty-state" role="status">
-                <BrandIcon size="lg" decorative />
+                <span className="al3-empty-mascot" aria-hidden="true" />
                 <h1 className="display-heading display-heading--empty">Choose a conversation</h1>
                 <p>Select one of the local demo conversations to open its chat.</p>
+                <Button variant="outline" size="sm" onClick={() => setActiveSection('friends')}>Find friends</Button>
               </section>
             )}
           </div>
@@ -352,12 +365,15 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
 
         <section className="messenger-security-section" hidden={activeSection !== 'security'} aria-labelledby="security-page-title">
           <div className="security-page-heading">
-            <p className="conversation-sidebar-eyebrow">LOCAL CLIENT STATUS</p>
+            <p className="conversation-sidebar-eyebrow">THIS BROWSER</p>
             <h1 id="security-page-title" className="display-heading display-heading--page">Security</h1>
             <p>Security details for the current browser demo.</p>
           </div>
-          <Surface className="security-status-panel">
-            <h2 className="display-heading display-heading--section">{activeConversation?.displayName ?? 'No active conversation'}</h2>
+          <Surface className="security-status-panel al3-security-panel">
+            <div className="al3-security-panel__head">
+              <h2 className="display-heading display-heading--section">{activeConversation?.displayName ?? 'No active conversation'}</h2>
+              <PixelBadge tone="violet">Local client</PixelBadge>
+            </div>
             <dl>
               <div><dt>Browser cryptography</dt><dd>{securityStatus?.browserCryptoAvailable ? 'Available' : securityStatus ? 'Unavailable' : 'Preparing'}</dd></div>
               <div><dt>Local conversation encryption</dt><dd>{securityStatus?.localEncryptionAvailable ? 'Available' : securityStatus ? 'Unavailable' : 'Preparing'}</dd></div>
@@ -365,6 +381,24 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
               <div><dt>Authenticated key exchange</dt><dd>{securityStatus?.authenticatedKeyExchangeEstablished ? 'Established' : 'Not established'}</dd></div>
               <div><dt>Multi-user E2EE</dt><dd>Not established</dd></div>
             </dl>
+            <div className="al3-security-grid">
+              <article className="al3-security-card"><span className="al3-security-card__icon" aria-hidden="true">01</span>
+                <h3>Browser cryptography</h3>
+                <p>Encryption runs in this browser. Private keys never leave the page in this demo.</p>
+              </article>
+              <article className="al3-security-card"><span className="al3-security-card__icon" aria-hidden="true">02</span>
+                <h3>Recipient trust</h3>
+                <p>Recipient keys require an authenticated exchange before remote end-to-end encryption is available.</p>
+              </article>
+              <article className="al3-security-card"><span className="al3-security-card__icon" aria-hidden="true">03</span>
+                <h3>Calls</h3>
+                <p>Calls use official LiveKit transport encryption when enabled. Media end-to-end encryption is not enabled.</p>
+              </article>
+              <article className="al3-security-card"><span className="al3-security-card__icon" aria-hidden="true">04</span>
+                <h3>Session</h3>
+                <p>This screen reflects the current client only. It is not an independent security audit.</p>
+              </article>
+            </div>
             <p className="security-demo-limitation">
               Demo conversations are local UI examples. Their keys are held in this page&apos;s memory and are not shared with another user.
             </p>
@@ -404,3 +438,5 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
     </main>
   );
 }
+
+

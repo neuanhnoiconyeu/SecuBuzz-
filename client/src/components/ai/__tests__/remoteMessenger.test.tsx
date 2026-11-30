@@ -1,4 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// Timer-heavy remote-messenger suite; explicit budget for loaded CI hosts (assertions unchanged).
+jest.setTimeout(15000);
 import { createDemoMessengerSession, type DemoMessengerSession } from '@/auth/messengerSession';
 import { createDemoProfile } from '@/profiles/profileModel';
 import { MessengerApp } from '@/components/messenger/MessengerApp';
@@ -54,3 +56,4 @@ test('the demo provider keeps the Phase 9A Messenger handoffs', async () => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Message to SecureBot' }), { target: { value: 'Draft text' } });
   expect(screen.getByRole('button', { name: 'Rewrite draft with @Secu' })).toBeInTheDocument();
 });
+

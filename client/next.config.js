@@ -1,4 +1,4 @@
-const { authProxyRewrites, socialProxyRewrites, messagingProxyRewrites, realtimeProxyRewrites } = require('./authProxy.cjs');
+const { authProxyRewrites, socialProxyRewrites, messagingProxyRewrites, groupsProxyRewrites, realtimeProxyRewrites, aiProxyRewrites } = require('./authProxy.cjs');
 const { callingRewrites } = require('./dev/callingProxy.cjs');
 const developmentCallingRoutes = callingRewrites();
 const realtimeRoutes = realtimeProxyRewrites();
@@ -22,7 +22,7 @@ const nextConfig = {
   // Engine.IO uses /socket.io/ for polling and upgrades; proxy it without a 308.
   ...(developmentCallingRoutes.length || realtimeRoutes.length ? { skipTrailingSlashRedirect: true } : {}),
   async rewrites() {
-    const dataRoutes = [...authProxyRewrites(), ...socialProxyRewrites(), ...messagingProxyRewrites(), ...realtimeRoutes];
+    const dataRoutes = [...authProxyRewrites(), ...socialProxyRewrites(), ...messagingProxyRewrites(), ...groupsProxyRewrites(), ...realtimeRoutes, ...aiProxyRewrites()];
     if (!developmentCallingRoutes.length) return dataRoutes;
     // The explicitly enabled loopback harness owns only its exact overlapping routes.
     const callingPaths = new Set(developmentCallingRoutes.map(route => route.source));

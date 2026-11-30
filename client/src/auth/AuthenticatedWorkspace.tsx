@@ -63,12 +63,15 @@ function ApiWorkspace({ user }: { user: AuthUser }) {
   const [voiceActivated, setVoiceActivated] = useState(false);
   const [voiceDockEl, setVoiceDockEl] = useState<HTMLDivElement | null>(null);
   const voiceRealtimeBus = useRef(createVoiceRealtimeBus()).current;
+  // Community voice rooms have an independent activation gate. Direct calls do not enable them.
+  const voiceRoomsEnabled = process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED === 'true';
   if (developmentCallingEnabled()) return <DevelopmentCallingTestView user={user} />;
   // Keep the DATA session and drafts mounted while browsing the separate media workspace.
   // The legacy calling socket must not replace DATA's authenticated v2 messaging transport.
   return <>
-    <RealMessengerWorkspace active={!voiceOpen} voiceRealtimeBus={voiceRealtimeBus} voiceDockRef={setVoiceDockEl} onOpenVoiceRooms={() => { setVoiceActivated(true); setVoiceOpen(true); }} />
-    {voiceActivated && <VoiceSessionHost user={user} open={voiceOpen} realtimeBus={voiceRealtimeBus} miniPanelContainer={voiceDockEl}
+    <RealMessengerWorkspace active={!voiceOpen} voiceRealtimeBus={voiceRealtimeBus} voiceDockRef={setVoiceDockEl}
+      {...(voiceRoomsEnabled ? { onOpenVoiceRooms: () => { setVoiceActivated(true); setVoiceOpen(true); } } : {})} />
+    {voiceRoomsEnabled && voiceActivated && <VoiceSessionHost user={user} open={voiceOpen} realtimeBus={voiceRealtimeBus} miniPanelContainer={voiceDockEl}
       onClose={() => setVoiceOpen(false)} onReturn={() => setVoiceOpen(true)}
       onLogout={auth.logout} isLoggingOut={auth.pending === 'logout'} logoutError={auth.error?.message ?? null} />}
   </>;

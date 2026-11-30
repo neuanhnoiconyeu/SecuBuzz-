@@ -14,7 +14,7 @@ export async function mayReceive(config: ResolvedRealtimeConfig, connection: Con
   const authorizer = config.authorizer;
   if (!authorizer?.canReceive) return !connection.closed && connection.user.conversations.has(conversationId);
   const canReceive = authorizer.canReceive.bind(authorizer);
-  const result = await callAdapter(() => canReceive(connection.actor, conversationId), config.timing.adapterTimeoutMs);
+  const result = await callAdapter(() => canReceive(connection.actor, conversationId, connection.groupDeviceKeyId), config.timing.adapterTimeoutMs);
   if (!result.ok) {
     safeLog(config.logger, 'warn', 'realtime.delivery.authorization_failed', { outcome: result.reason });
     return false;

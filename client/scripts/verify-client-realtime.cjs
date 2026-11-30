@@ -914,7 +914,7 @@ async function websocketProbe(origin) {
     check('real block is committed', (await api(alice, '/api/blocks', 'POST', { userId: accounts[1].id })).status === 204);
     await bob.getByRole('button', { name: 'Refresh conversations', exact: true }).click(); await expect(bob.getByRole('log').getByText(secretTexts[0], { exact: true })).toHaveCount(0); await advanced(bob); await bob.getByRole('button', { name: 'Refresh secure conversation', exact: true }).click(); await expect(bob.getByRole('textbox', { name: /^Message to / })).toBeDisabled(); check('authorization revocation removes live scope and clears displayed rows', true);
     await alice.getByRole('button', { name: 'Sign Out', exact: true }).click(); await expect(alice.getByLabel('Username or email')).toBeVisible();
-    await login(alice, origin, usernames[2], password); await expect(alice.getByRole('button', { name: 'Enroll this browser — older history may be unavailable', exact: true })).toBeVisible();
+    await login(alice, origin, usernames[2], password); await expect(alice.getByRole('button', { name: 'Enroll this browser', exact: true })).toBeVisible();
     await expect(alice.getByRole('log')).toHaveCount(0); check('same-browser account switch clears plaintext and isolates device enrollment', true);
     check('no plaintext in any captured network request', evidence.plaintextLeaks === 0); check('no browser runtime exceptions', evidence.runtimeErrors === 0);
     check('browser websocket handshakes have exactly csrfToken', evidence.handshakes >= 2 && evidence.invalidAuthShapes === 0);

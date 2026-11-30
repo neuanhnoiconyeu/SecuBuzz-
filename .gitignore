@@ -129,3 +129,16 @@ output/
 htmlcov/
 playwright-report/
 test-results/
+
+# Generated browser evidence and review bundles are local test artifacts.
+/client/artifacts/
+/phase-i-review.zip
+/phase-i1-final-review.zip
+
+# Migration and Docker volume archives belong in the protected backup store.
+/migration-packages/
+/backups/
+*-migration-*.zip
+*-migration-*.tar
+*-migration-*.tar.gz
+*-migration-*.7z

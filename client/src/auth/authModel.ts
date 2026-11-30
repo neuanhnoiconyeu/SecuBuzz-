@@ -22,7 +22,7 @@ export type AuthFieldErrors = Partial<Record<AuthField, string>>;
 export type AuthValidationResult<T> = { valid: true; value: T } | { valid: false; errors: AuthFieldErrors };
 
 const controlCharacters = /[\u0000-\u001f\u007f-\u009f]/u;
-export const AUTH_PASSWORD_MIN_CODE_POINTS = 15;
+export const AUTH_PASSWORD_MIN_CODE_POINTS = 8;
 export const AUTH_PASSWORD_MAX_BYTES = 1024;
 
 function validUnicode(value: string): boolean {
@@ -74,7 +74,7 @@ export function validateRegistration(
   else if (email.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(email) ||
     email.includes('..') || email.startsWith('.') || email.includes('.@')) errors.email = 'Enter a valid email address.';
   if (typeof input?.password !== 'string' || input.password.length === 0) errors.password = 'Enter a password.';
-  else if (!validPassword(input.password, AUTH_PASSWORD_MIN_CODE_POINTS)) errors.password = 'Use at least 15 characters and at most 1024 UTF-8 bytes. Spaces are allowed.';
+  else if (!validPassword(input.password, AUTH_PASSWORD_MIN_CODE_POINTS)) errors.password = 'Use at least 8 characters and at most 1024 UTF-8 bytes. Spaces are allowed.';
   if (typeof input?.confirmPassword !== 'string' || input.confirmPassword.length === 0) errors.confirmPassword = 'Confirm your password.';
   else if (input.confirmPassword !== input.password) errors.confirmPassword = 'Passwords do not match.';
   if (input?.displayName !== undefined && typeof input.displayName !== 'string') {
@@ -132,3 +132,4 @@ export function copyAuthUser(user: AuthUser): AuthUser {
   return { id: user.id, username: user.username, displayName: user.displayName, avatar: user.avatar,
     ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}), isDemo: user.isDemo };
 }
+

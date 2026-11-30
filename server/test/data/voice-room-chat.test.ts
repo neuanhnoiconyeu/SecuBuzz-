@@ -336,7 +336,7 @@ describe('voice room chat realtime delivery and authorization', () => {
       LIVEKIT_API_SECRET: 'livekit-test-secret-0123456789abcdef012345',
     });
     const localStack = await DataStack.start({
-      bridge: { livekit },
+      bridge: { livekit, voiceRoomsEnabled: true },
       dependencies: { socialOptions: { avatarDirectory } },
     });
     try {

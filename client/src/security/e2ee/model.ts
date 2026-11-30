@@ -45,6 +45,7 @@ export const securityMessages = {
   recipient_missing: 'Waiting for recipient keys. Your contact must register a secure device.',
   keys_changed: 'Your contact’s device keys changed. Review and trust the current devices before sending.',
   invalid_proof: 'Key verification failed. The signed device or epoch data was rejected.',
+  incompatible_service: 'The connected service uses an incompatible secure-messaging contract. Update the server or client before using encrypted chat.',
   stale_epoch: 'Conversation keys changed. Refresh secure state before sending again.',
   missing_key: 'Unable to decrypt: this browser does not have the required historical key.',
   decryption_failed: 'Unable to decrypt: the ciphertext or authenticated metadata could not be verified.',
