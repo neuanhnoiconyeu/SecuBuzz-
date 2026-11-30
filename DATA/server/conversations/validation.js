@@ -18,9 +18,10 @@ function contractVersion(input) {
     return Number(value);
 }
 function page(input,actor) {
-    query(input,['limit','cursor','contractVersion']);
+    query(input,['limit','cursor','contractVersion','voiceLabels']);
     const version=input.contractVersion ?? '1';
     if(version!=='1'&&version!=='2')invalid('contractVersion');
+    if(input.voiceLabels!==undefined&&(input.voiceLabels!=='1'||version!=='2'))invalid('voiceLabels');
     const limit=input.limit===undefined ? 20 : /^[1-9][0-9]?$/.test(input.limit) ? Number(input.limit) : 0;
     if (limit<1 || limit>50) invalid('limit');
     const contractVersion=Number(version);
@@ -35,7 +36,7 @@ function page(input,actor) {
             !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(decoded.last[0]) || !Number.isFinite(Date.parse(decoded.last[0]))) invalid('cursor');
         conversationId(decoded.last[1],'cursor'); after=decoded.last;
     }
-    return {limit,after,context,contractVersion};
+    return {limit,after,context,contractVersion,voiceLabels:input.voiceLabels==='1'};
 }
 const CONVERSATION_THEME_IDS = ['default', 'ocean', 'sunset', 'forest', 'berry', 'midnight'];
 const controls = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -43,8 +44,13 @@ const controls = /[\u0000-\u001f\u007f-\u009f]/u;
 function preferencesPatch(body, participantIds) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) invalid();
     const keys = Object.keys(body);
-    if (!keys.length || keys.some(key => !['themeId', 'nicknames'].includes(key))) invalid();
+    if (!keys.length || keys.some(key => !['themeId', 'nicknames', 'operationId'].includes(key))) invalid();
     const patch = {};
+    if (Object.prototype.hasOwnProperty.call(body, 'operationId')) {
+        if (typeof body.operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.operationId)) invalid('operationId');
+        patch.operationId = body.operationId;
+    }
+    if (Boolean(body.nicknames) !== Boolean(patch.operationId)) invalid('operationId');
     if (Object.prototype.hasOwnProperty.call(body, 'themeId')) {
         if (typeof body.themeId !== 'string' || !CONVERSATION_THEME_IDS.includes(body.themeId)) invalid('themeId');
         patch.themeId = body.themeId;

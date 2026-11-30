@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {createRequire} from 'node:module';
 import {request as httpRequest} from 'node:http';
 import {tsImport} from 'tsx/esm/api';
-import {DataStack,type Person} from '../data/support/stack.ts';
+import {DataStack,until,type Person} from '../data/support/stack.ts';
 import {TestDevice} from '../e2ee/support/deviceClient.ts';
 
 let stack:DataStack,directory:string,files:any,content:any,cryptoFiles:any;
@@ -251,6 +251,8 @@ test('historical encrypted PDF, image, video, and document attachments remain re
   const freshFile=fixture('after-refriend.pdf','application/pdf');
   const freshItem=await sender.upload(freshFile),freshBatch=await sender.seal([freshItem]);
   const freshWire=await stack.envelope(alice,conversationId,epoch,content.encodeAuthenticatedContent({text:'After refriend',attachments:freshBatch.manifests}),freshBatch.messageId);
-  assert.equal((await stack.send(a,freshWire)).status,'sent');
+  let ack:any;
+  await until(async()=>{ack=await stack.send(a,freshWire);return ack.code!=='unauthorized_conversation';},4_000,'re-friended conversation grant');
+  assert.equal(ack.status,'sent');
   assert.deepEqual(Buffer.from(await (await receiver.read(freshItem,new AbortController().signal)).arrayBuffer()),Buffer.from(await freshFile.arrayBuffer()));
 });

@@ -23,6 +23,7 @@ import { useConversationBuzz } from '@/hooks/useConversationBuzz';
 import { ActivityToast } from './ActivityToast';
 import { NotificationSoundProvider, NotificationSoundToggle, useNotificationAudio } from '@/notifications/NotificationSoundProvider';
 import { useBrowserTabNotifications } from '@/notifications/useBrowserTabNotifications';
+import type { VoiceRealtimeBus } from '@/voice/voiceChatTypes';
 
 interface Resources { version: number; api: SessionApi; profiles: RemoteProfileService; friends: RemoteFriendsService; secure: SecureMessagingSession; live?: SecureRealtimeWorkspace }
 function sectionFromHash(): MessengerSection {
@@ -31,33 +32,80 @@ function sectionFromHash(): MessengerSection {
 }
 
 /** Real sessions have no demo transport, conversations, AI provider or inferred presence. */
-export function RealMessengerWorkspace({ onOpenVoiceRooms, active = true }: { onOpenVoiceRooms?: () => void; active?: boolean } = {}) {
+export function RealMessengerWorkspace({ onOpenVoiceRooms, active = true, voiceRealtimeBus, voiceDockRef }: { onOpenVoiceRooms?: () => void; active?: boolean; voiceRealtimeBus?: VoiceRealtimeBus; voiceDockRef?: (node: HTMLDivElement | null) => void } = {}) {
   const auth = useAuth();
   const createApi = auth.createSessionApi;
   const actor = useRef(auth.user).current;
   const [resources, setResources] = useState<Resources | null>(null);
   const resourceVersion = useRef(0);
+  const voiceBusRef = useRef(voiceRealtimeBus);
+  voiceBusRef.current = voiceRealtimeBus;
   useEffect(() => {
     if (!actor) return;
     const api = createApi?.() ?? { actor, request: async () => { throw new ApiError('unavailable'); }, dispose() {} };
     const secure = new SecureMessagingSession(api);
     const live = api.realtimeAuth ? new SecureRealtimeWorkspace(secure, window.location.origin) : undefined;
+    const unsubscribeVoice = live?.transport.voiceRooms.subscribe((event) => {
+      voiceBusRef.current?.emit(event);
+    });
     live?.start();
     setResources({ version: ++resourceVersion.current, api, profiles: new RemoteProfileService(api), friends: new RemoteFriendsService(api), secure, ...(live ? { live } : {}) });
-    return () => { live?.dispose(); secure.dispose(); api.dispose(); };
+    return () => { unsubscribeVoice?.(); live?.dispose(); secure.dispose(); api.dispose(); };
   }, [actor, createApi]);
   if(!resources)return <p role="status">Opening your workspace…</p>;
   // Hide the conversation workspace, while the single call layer stays visible over Voice Rooms.
-  const content=<div hidden={!active}><ConnectedMessenger key={resources.version} resources={resources} active={active} {...(onOpenVoiceRooms ? { onOpenVoiceRooms } : {})}/></div>;
+  const content=<div hidden={!active}><ConnectedMessenger key={resources.version} resources={resources} active={active} {...(onOpenVoiceRooms ? { onOpenVoiceRooms } : {})} {...(voiceDockRef ? { voiceDockRef } : {})}/></div>;
+  const currentCallUser = auth.user ?? actor;
   return <NotificationSoundProvider key={resources.version} accountId={actor?.id ?? resources.api.actor.id}>
-    {resources.live&&actor?<DirectCallsRuntime key={resources.version} client={resources.live.transport} user={actor} sessionApi={resources.api} enabled={REAL_ACCOUNT_MESSAGING_CAPABILITIES.directCalls}>{content}</DirectCallsRuntime>:content}
+    {resources.live&&currentCallUser?<DirectCallsRuntime key={resources.version} client={resources.live.transport} user={currentCallUser} sessionApi={resources.api} enabled={REAL_ACCOUNT_MESSAGING_CAPABILITIES.directCalls}>{content}</DirectCallsRuntime>:content}
   </NotificationSoundProvider>;
 }
 
-function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources: Resources; onOpenVoiceRooms?: () => void; active: boolean }) {
+function ConnectedMessenger({ resources, onOpenVoiceRooms, active, voiceDockRef }: { resources: Resources; onOpenVoiceRooms?: () => void; active: boolean; voiceDockRef?: (node: HTMLDivElement | null) => void }) {
   const auth = useAuth();
   const profile = useCurrentProfile(resources.profiles);
   const friends = useFriends(resources.friends);
+  const syncCallbacks = useRef({
+    syncUser: auth.syncUser,
+    loadProfile: profile.loadProfile,
+    refreshFriends: friends.refresh,
+    applyFriendProfile: friends.applyProfileUpdate,
+  });
+  syncCallbacks.current = {
+    syncUser: auth.syncUser,
+    loadProfile: profile.loadProfile,
+    refreshFriends: friends.refresh,
+    applyFriendProfile: friends.applyProfileUpdate,
+  };
+  useEffect(() => {
+    if (!profile.profile) return;
+    syncCallbacks.current.syncUser?.({
+      displayName: profile.profile.displayName,
+      avatar: profile.profile.avatar,
+      avatarUrl: profile.profile.avatarUrl ?? null,
+    });
+  }, [profile.profile]);
+  useEffect(() => {
+    if (!resources.live) return;
+    return resources.live.transport.profiles.subscribe((event) => {
+      if (event.userId === resources.api.actor.id) {
+        void syncCallbacks.current.loadProfile();
+        syncCallbacks.current.syncUser?.({
+          displayName: event.displayName,
+          avatar: event.avatar,
+          avatarUrl: event.avatarUrl,
+        });
+      }
+      syncCallbacks.current.applyFriendProfile?.({
+        userId: event.userId,
+        displayName: event.displayName,
+        avatar: event.avatar,
+        avatarUrl: event.avatarUrl,
+      });
+      void syncCallbacks.current.refreshFriends({ quiet: true });
+      void resources.live?.refresh().catch(() => {});
+    });
+  }, [resources]);
   useEffect(() => { void resources.live?.refresh().catch(() => {}); }, [resources.live, friends.snapshot]);
   const [section, setSection] = useState<MessengerSection>('chats');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -110,6 +158,7 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
           <p>Your account uses server-verified sessions. Profile and friendship changes require a security check.</p>
           <p>Secure device keys persist in this browser. Messages use verified key epochs, authenticated live delivery and encrypted REST history. Server-authenticated keys use trust on first use.</p></div>
       </section>
+      {voiceDockRef && <div className="real-voice-dock" ref={voiceDockRef} />}
       <footer className="real-account-footer">
         <span className="real-account-identity" title={accountLabel}>{accountLabel}</span>
         {auth.error && <p role="alert">{auth.error.message}</p>}

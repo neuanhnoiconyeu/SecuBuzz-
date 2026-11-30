@@ -25,6 +25,7 @@ export interface LiveKitHttpOptions {
   /** DATA's independent authenticated community catalog, never supplied by the caller. */
   readonly authorizeCatalogRoom?: (actor: RealtimeActor, roomId: string) => Promise<boolean>;
   readonly prepareCatalogRoom?: (actor: RealtimeActor, roomId: string) => Promise<boolean>;
+  readonly catalogParticipantMetadata?: (actor: RealtimeActor, roomId: string) => Promise<string | undefined>;
   readonly adapterTimeoutMs?: number;
 }
 
@@ -148,7 +149,12 @@ export function createLiveKitHttpHandler(options: LiveKitHttpOptions) {
         const active = await authenticate();
         if (!active || active.status !== 'authenticated' || active.session.userId !== actor.userId ||
             active.session.sessionId !== actor.sessionId || active.session.expiresAt.getTime() <= Date.now() + 1000) return reject(401, 'authentication_required');
-        const details = await config.issueCatalogToken(roomId, actor, active.session.expiresAt);
+        let metadata: string | undefined;
+        if (options.catalogParticipantMetadata) {
+          const resolved = await callAdapter(() => options.catalogParticipantMetadata!(actor, roomId), timeout);
+          if (resolved.ok && typeof resolved.value === 'string' && resolved.value.length <= 1024) metadata = resolved.value;
+        }
+        const details = await config.issueCatalogToken(roomId, actor, active.session.expiresAt, metadata);
         const current = await authorize();
         if (!current.ok || current.value !== true) return reject(403, 'room_forbidden');
         json(response, 200, details); return true;

@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAuth } from '@/auth/AuthProvider';
-import type { SessionApi } from '@/api/sessionApi';
-import { useRoomCatalog, roomFailure } from '@/voice/useRoomCatalog';
+import { roomFailure } from '@/voice/useRoomCatalog';
+import { usePersistentVoiceSession, type PersistentVoiceSession } from '@/voice/usePersistentVoiceSession';
 import type { AuthUser } from '@/auth/authModel';
 import { BrandLogo } from '@/components/branding';
+import { ProfileAvatar } from '@/components/profile/ProfileAvatar';
 import { Button, Dialog } from '@/components/ui';
 import { ConversationSidebar } from '@/components/messenger/ConversationSidebar';
-import { useLiveKitConnection } from '@/voice/useLiveKitConnection';
-import { useLiveVoiceRoom } from '@/voice/useLiveVoiceRoom';
 import { VOICE_ROOMS } from '@/voice/voiceRooms';
 import { VoiceRoomPanel } from './VoiceRoomPanel';
 import { VoiceRoomsSidebar } from './VoiceRoomsSidebar';
@@ -19,33 +17,35 @@ interface VoiceRoomsWorkspaceProps {
   onLogout(): Promise<boolean>;
   isLoggingOut: boolean;
   logoutError: string | null;
+  session?: PersistentVoiceSession;
+}
+
+function StandaloneVoiceRoomsWorkspace(props: VoiceRoomsWorkspaceProps) {
+  const session = usePersistentVoiceSession(props.user);
+  return <VoiceRoomsWorkspaceView {...props} session={session} renderAudio />;
 }
 
 /** Real accounts can use voice without fictional chat/friend data or a messenger crypto adapter. */
-export function VoiceRoomsWorkspace({ user, onClose, onLogout, isLoggingOut, logoutError }: VoiceRoomsWorkspaceProps) {
-  const auth = useAuth();
-  const createApi = auth.createSessionApi;
-  const [api, setApi] = useState<SessionApi | null>(null);
-  useEffect(() => { const next = createApi?.() ?? null; setApi(next); return () => next?.dispose(); }, [createApi, auth.sessionVersion]);
-  const catalog = useRoomCatalog(api);
-  const { service } = useLiveKitConnection('voice-room', undefined, api ?? undefined);
-  const voice = useLiveVoiceRoom(service, user, catalog.rooms);
+export function VoiceRoomsWorkspace(props: VoiceRoomsWorkspaceProps) {
+  if (props.session) {
+    return <VoiceRoomsWorkspaceView {...props} session={props.session} renderAudio={false} />;
+  }
+  return <StandaloneVoiceRoomsWorkspace {...props} />;
+}
+
+function VoiceRoomsWorkspaceView({ user, onClose, onLogout, isLoggingOut, logoutError, session, renderAudio }: VoiceRoomsWorkspaceProps & { session: PersistentVoiceSession; renderAudio: boolean }) {
+  const { api, catalog, presence, voice, selectedRoomId: selected, setSelectedRoomId: setSelected, chatOpen, setChatOpen, toggleChat, chat, profileDirectory, deletedNotice, clearDeletedNotice } = session;
   const [dialog, setDialog] = useState<'create' | 'rename' | 'delete' | null>(null);
   const [name, setName] = useState(''), [saving, setSaving] = useState(false), [failure, setFailure] = useState(''), [notice, setNotice] = useState('');
   const operation = useRef(false), request = useRef<{name:string;id:string} | null>(null), mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [selected, setSelected] = useState(VOICE_ROOMS[0]!.id);
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const room = catalog.rooms.find(entry => entry.id === selected) ?? catalog.rooms[0] ?? VOICE_ROOMS[0]!;
-  const { targetRoomId, leave } = voice;
   useEffect(() => {
-    if (!catalog.loaded) return;
-    if (targetRoomId && !catalog.rooms.some(r => r.id === targetRoomId)) { void leave(); setNotice('The room was deleted. You have left voice.'); }
-    if (!catalog.rooms.some(r => r.id === selected)) {
-      if (selected.startsWith('room-')) setNotice('The room was deleted. You have left voice.');
-      setSelected(catalog.rooms[0]?.id ?? 'lounge');
-    }
-  }, [catalog.loaded, catalog.rooms, targetRoomId, leave, selected]);
+    if (!deletedNotice) return;
+    setNotice(deletedNotice);
+    clearDeletedNotice();
+  }, [deletedNotice, clearDeletedNotice]);
   const open = (mode: 'create' | 'rename' | 'delete') => { setName(mode === 'create' ? '' : room.name); setFailure(''); setDialog(mode); };
   const save = async () => {
     if (!api || !dialog || operation.current) return;
@@ -66,25 +66,39 @@ export function VoiceRoomsWorkspace({ user, onClose, onLogout, isLoggingOut, log
     <div className="messenger-window-chrome">SecuBuzz · Voice Rooms</div>
     <nav className="messenger-navigation voice-workspace-nav" aria-label="Voice room navigation">
       <BrandLogo variant="compact" size="sm" decorative />
-      <span className="voice-workspace-user" title={user.displayName}>{user.displayName}</span>
+      <span className="voice-workspace-user" title={user.displayName}>
+        <ProfileAvatar displayName={user.displayName} avatar={user.avatar} avatarUrl={user.avatarUrl ?? null} size="sm" />
+        <span className="voice-workspace-user-name">{user.displayName}</span>
+      </span>
       <Button variant="ghost" size="sm" onClick={onClose}>Back to account</Button>
       <Button variant="outline" size="sm" disabled={isLoggingOut} loading={isLoggingOut} onClick={() => void onLogout()}>Sign Out</Button>
     </nav>
     <section className="messenger-chat-section" aria-label="Voice rooms">
       <ConversationSidebar conversations={[]} activeConversationId={null} mobileListOpen={mobileListOpen} onSelect={() => {}}
         showConversations={false} voiceRooms={<VoiceRoomsSidebar selectedRoomId={selected} joinedRoomId={voice.joinedRoomId} live={voice}
-          rooms={catalog.rooms} onCreate={api ? () => open('create') : undefined} onSelect={(roomId) => { setSelected(roomId); setMobileListOpen(false); }} onLeave={() => void voice.leave()} />} />
+          rooms={catalog.rooms} presence={presence.snapshot} profileDirectory={profileDirectory} onCreate={api ? () => open('create') : undefined} onSelect={(roomId) => { setSelected(roomId); setMobileListOpen(false); }} onLeave={() => void voice.leave()} />} />
       <div className="messenger-main-column voice-main-column">
         {logoutError && <p className="voice-workspace-error" role="alert">{logoutError}</p>}
         {(catalog.error || notice) && <p role="status" className="voice-workspace-error">{catalog.error || notice}</p>}
-        <div className="voice-room-management" role="group" aria-label="Room management">
-          <span>Owner: {room.ownerName ?? 'SecuBuzz'} - Shared with signed-in users</span>
-          {api && room.ownerId === user.id && <><Button size="sm" variant="ghost" onClick={() => open('rename')}>Rename room</Button><Button size="sm" variant="ghost" onClick={() => open('delete')}>Delete room</Button></>}
-        </div>
-        <VoiceRoomPanel room={room} controller={voice} user={user} onBack={() => setMobileListOpen(true)} />
+        <VoiceRoomPanel
+          room={room}
+          controller={voice}
+          user={user}
+          onBack={() => setMobileListOpen(true)}
+          ownerName={room.ownerId ? (profileDirectory[room.ownerId]?.displayName ?? room.ownerName ?? 'Owner') : undefined}
+          onRenameRoom={api && room.ownerId === user.id ? () => open('rename') : undefined}
+          onDeleteRoom={api && room.ownerId === user.id ? () => open('delete') : undefined}
+          chatOpen={chatOpen}
+          onToggleChat={toggleChat}
+          onCloseChat={() => setChatOpen(false)}
+          chatEnabled={Boolean(api)}
+          chat={chat}
+          profileDirectory={profileDirectory}
+          presence={presence.snapshot}
+        />
       </div>
     </section>
-    <VoiceRoomAudio controller={voice} />
+    {renderAudio && <VoiceRoomAudio controller={voice} />}
     <Dialog open={dialog !== null} onOpenChange={value => { if (!value && !saving) setDialog(null); }} dismissible={!saving}
       title={dialog === 'delete' ? 'Delete voice room' : dialog === 'rename' ? 'Rename voice room' : 'Create voice room'}
       description={dialog === 'delete' ? 'Everyone in this room will be disconnected. This cannot be undone.' : 'Rooms are shared with all signed-in users. Choose a name from 1 to 64 characters.'}>

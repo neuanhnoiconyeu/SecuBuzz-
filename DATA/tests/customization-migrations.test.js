@@ -22,8 +22,8 @@ function foreignKeys(db,table) {
 
 test('fresh empty database migrates through customization retention with integrity and idempotence',t=>{
     const {db}=fixture(t,{migrate:false});
-    assert.deepEqual(migrate(db),{version:16,applied:migrationList.map(entry=>entry.name)});
-    assert.deepEqual(migrate(db),{version:16,applied:[]});
+    assert.deepEqual(migrate(db),{version:21,applied:migrationList.map(entry=>entry.name)});
+    assert.deepEqual(migrate(db),{version:21,applied:[]});
     assert.equal(db.pragma('foreign_keys',{simple:true}),1);
     assert.deepEqual(db.pragma('foreign_key_check'),[]);
     assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
@@ -69,11 +69,11 @@ test('upgrade from version 14 preserves existing rows, customization, ownership,
         .map(table=>[table,rows(db,table)]));
     const revisionBefore=db.prepare("SELECT revision FROM SocialRevisions WHERE user_id='custom-b'").get().revision;
 
-    assert.deepEqual(migrate(db).applied,['0016-customization-retention.sql']);
+    assert.deepEqual(migrate(db).applied,['0016-customization-retention.sql','0017-voice-room-chat.sql','0018-voice-room-chat-media.sql','0019-voice-room-chat-lifecycle.sql','0020-viewer-conversation-nicknames.sql','0021-shared-conversation-nicknames.sql']);
     for(const table of preservedTables)assert.deepEqual(rows(db,table),preservedBefore[table],`${table} is preserved`);
     for(const table of Object.keys(customizationBefore))
         assert.deepEqual(rows(db,table),customizationBefore[table],`${table} customization is preserved`);
-    assert.deepEqual(migrate(db),{version:16,applied:[]});
+    assert.deepEqual(migrate(db),{version:21,applied:[]});
     assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
     assert.deepEqual(db.pragma('foreign_key_check'),[]);
 

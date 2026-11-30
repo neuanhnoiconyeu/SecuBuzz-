@@ -27,6 +27,12 @@ export const SERVER_EVENTS = {
   /** Pin metadata changed; recipients fetch an authorized snapshot. */
   pinsChanged: 'conversation:pins-changed',
   reactionsChanged: 'message:reactions-changed',
+  voiceRoomMessageNew: 'voice-room:message-new',
+  voiceRoomMessageEdited: 'voice-room:message-edited',
+  voiceRoomMessageDeleted: 'voice-room:message-deleted',
+  voiceRoomDeleted: 'voice-room:deleted',
+  voiceRoomPresence: 'voice-room:presence',
+  userProfileUpdated: 'user:profile-updated',
   /**
    * Reserved by the client contract and never emitted. Send acknowledgements are returned through
    * the Socket.IO callback of `message:send`, which binds them to the exact request.
@@ -159,6 +165,42 @@ export interface ConversationUpdatedEvent {
 export interface KeysChangedEvent {
   readonly conversationId: string;
   readonly currentEpoch: { readonly keyId: string; readonly epoch: number } | null;
+}
+
+export interface VoiceRoomMessageHintEvent {
+  readonly roomId: string;
+  readonly messageId: string;
+  readonly sequence: number;
+}
+
+export interface VoiceRoomDeletedEvent {
+  readonly roomId: string;
+}
+
+export interface VoiceRoomPresenceParticipantEvent {
+  readonly id: string;
+  readonly userId?: string | undefined;
+  readonly displayName: string;
+  readonly avatar: string;
+  readonly avatarUrl: string | null;
+}
+
+export interface VoiceRoomPresenceEntryEvent {
+  readonly count: number;
+  readonly participants: readonly VoiceRoomPresenceParticipantEvent[];
+}
+
+export interface VoiceRoomPresenceEvent {
+  readonly status: 'available' | 'unavailable';
+  readonly rooms: Readonly<Record<string, VoiceRoomPresenceEntryEvent>>;
+  readonly version?: import('../../../shared/livekit.ts').VoiceRoomPresenceVersion;
+}
+
+export interface UserProfileUpdatedEvent {
+  readonly userId: string;
+  readonly displayName: string;
+  readonly avatar: string;
+  readonly avatarUrl: string | null;
 }
 
 /**

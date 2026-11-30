@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { VoiceRoomPanel } from '@/components/voice/VoiceRoomPanel';
 import { VoiceRoomsSidebar } from '@/components/voice/VoiceRoomsSidebar';
 import { VoiceRoomAudio } from '@/components/voice/VoiceMedia';
@@ -124,7 +124,8 @@ test('the UI attaches remote audio, preserves playback while browsing, and detac
   act(() => { remote = room.addParticipant(); room.speaking([remote.person]); });
   const audio = document.querySelector('audio')!;
   expect(remote.publication.track.attach).toHaveBeenCalledWith(audio);
-  expect(within(screen.getByRole('list', { name: 'Room participants' })).getAllByRole('listitem')).toHaveLength(2);
+  expect(document.querySelectorAll('.voice-participant-tile')).toHaveLength(2);
+  expect(screen.queryByRole('list', { name: 'Room participants' })).not.toBeInTheDocument();
   expect(screen.getByLabelText('Remote User, speaking')).toHaveClass('is-speaking');
   fireEvent.click(screen.getByRole('button', { name: 'Study Room, participant count unavailable' }));
   expect(document.querySelector('audio')).toBe(audio); expect(remote.publication.track.detach).not.toHaveBeenCalled();

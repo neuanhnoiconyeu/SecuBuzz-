@@ -58,6 +58,7 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
   const friends = useFriends(friendsService);
   const friendIdentity = useMemo<FriendUser | null>(() => profile ? {
     id: profile.id, username: profile.username, displayName: profile.displayName, avatar: profile.avatar,
+    ...(profile.avatarUrl ? { avatarUrl: profile.avatarUrl } : {}),
   } : null, [profile]);
   useEffect(() => {
     if (friendIdentity) friendsService.updateCurrentUser(friendIdentity);

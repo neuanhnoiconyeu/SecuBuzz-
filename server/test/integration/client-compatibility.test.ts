@@ -112,7 +112,7 @@ describe('Phase 8.7A SocketIoRealtimeClient against the realtime server', () => 
     );
     assert.deepEqual(
       [names.messageNew, names.messageAck, names.messageDelivered, names.messageReadReceipt, names.typingUpdate, names.presenceUpdate, names.conversationUpdated],
-      Object.values(SERVER_EVENTS).filter((name) => name !== 'conversation:keys-changed' && name !== 'message:deleted' && name !== 'message:edited' && name !== 'conversation:pins-changed' && name !== 'message:reactions-changed' && name !== BUZZ_RECEIVED_EVENT),
+      Object.values(SERVER_EVENTS).filter((name) => name !== 'conversation:keys-changed' && name !== 'message:deleted' && name !== 'message:edited' && name !== 'conversation:pins-changed' && name !== 'message:reactions-changed' && name !== 'voice-room:message-new' && name !== 'voice-room:message-edited' && name !== 'voice-room:message-deleted' && name !== 'voice-room:deleted' && name !== 'voice-room:presence' && name !== 'user:profile-updated' && name !== BUZZ_RECEIVED_EVENT),
     );
     // Optional authenticated hints the Phase 8.7A client contract does not list. A client that has no
     // listener ignores it (Socket.IO drops unhandled events), so it cannot break an older client.
@@ -124,6 +124,18 @@ describe('Phase 8.7A SocketIoRealtimeClient against the realtime server', () => 
     assert.equal(SERVER_EVENTS.pinsChanged, 'conversation:pins-changed');
     assert.equal(Object.values(names).includes('conversation:pins-changed'), false);
     assert.equal(SERVER_EVENTS.reactionsChanged,'message:reactions-changed');assert.equal(Object.values(names).includes('message:reactions-changed'),false);
+    assert.equal(SERVER_EVENTS.voiceRoomMessageNew, 'voice-room:message-new');
+    assert.equal(Object.values(names).includes('voice-room:message-new'), false);
+    assert.equal(SERVER_EVENTS.voiceRoomMessageEdited, 'voice-room:message-edited');
+    assert.equal(Object.values(names).includes('voice-room:message-edited'), false);
+    assert.equal(SERVER_EVENTS.voiceRoomMessageDeleted, 'voice-room:message-deleted');
+    assert.equal(Object.values(names).includes('voice-room:message-deleted'), false);
+    assert.equal(SERVER_EVENTS.voiceRoomDeleted, 'voice-room:deleted');
+    assert.equal(Object.values(names).includes('voice-room:deleted'), false);
+    assert.equal(SERVER_EVENTS.voiceRoomPresence, 'voice-room:presence');
+    assert.equal(Object.values(names).includes('voice-room:presence'), false);
+    assert.equal(SERVER_EVENTS.userProfileUpdated, 'user:profile-updated');
+    assert.equal(Object.values(names).includes('user:profile-updated'), false);
     assert.equal(CLIENT_EVENTS.buzzSend, BUZZ_SEND_EVENT);
     assert.equal(SERVER_EVENTS.buzzReceived, BUZZ_RECEIVED_EVENT);
     assert.equal((Object.values(names) as readonly string[]).includes(BUZZ_SEND_EVENT), false);

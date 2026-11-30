@@ -85,6 +85,22 @@ test('binary download is bounded and identity-checked after reading ciphertext',
   await expect(api.binary!('/api/attachments/00000000-0000-4000-8000-000000000000/download',{method:'GET'})).resolves.toEqual(bytes.buffer);
   expect(fetcher).toHaveBeenCalledTimes(4);expect(cancel).toHaveBeenCalled();api.dispose();
 });
+test('binary voice room media upload and download use session identity and CSRF',async()=>{
+  const blob=new Blob([new Uint8Array([0x89,0x50,0x4e,0x47])],{type:'image/png'});
+  const uploadPath='/api/voice/rooms/lounge/attachments';
+  const {api:upApi,fetcher:upFetcher}=setup(response(200,{user:alice}),response(200,proof),response(200,{user:alice}),response(201,{attachment:{id:'00000000-0000-4000-8000-000000000002'}}),response(200,{user:alice}));
+  await expect(upApi.binary!(uploadPath,{method:'POST',body:blob,headers:{'X-File-Name':'photo.png','X-File-Name-Encoding':'percent-utf8'}})).resolves.toEqual({attachment:{id:'00000000-0000-4000-8000-000000000002'}});
+  expect(upFetcher.mock.calls[3]).toEqual([uploadPath,expect.objectContaining({credentials:'same-origin',body:blob,headers:expect.objectContaining({'X-CSRF-Token':proof.csrfToken,'X-File-Name':'photo.png','X-File-Name-Encoding':'percent-utf8'})})]);
+  upApi.dispose();
+
+  let read=false;const cancel=jest.fn(async()=>{}),bytes=new Uint8Array([1,2,3]);
+  const dlResp={status:200,headers:{get:(name:string)=>name==='Content-Type'?'application/octet-stream':'3'},body:{getReader:()=>({read:async()=>{if(read)return{done:true};read=true;return{done:false,value:bytes};},cancel})}} as unknown as Response;
+  const dlPath='/api/voice/rooms/lounge/attachments/00000000-0000-4000-8000-000000000002/download';
+  const {api:dlApi}=setup(response(200,{user:alice}),response(200,{user:alice}),dlResp,response(200,{user:alice}));
+  await expect(dlApi.binary!(dlPath,{method:'GET'})).resolves.toEqual(bytes.buffer);
+  dlApi.dispose();
+});
+
 test('binary transport rejects oversize responses and noncanonical or foreign routes',async()=>{
   const binary={status:200,headers:{get:(name:string)=>name==='Content-Type'?'application/octet-stream':String(60*1024*1024)},body:{}} as unknown as Response;
   const {api}=setup(response(200,{user:alice}),response(200,{user:alice}),binary);

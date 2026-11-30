@@ -3,7 +3,7 @@ import { QUICK_EMOJIS, emojiName, isEmojiOnlyMessage } from './emojiData';
 import { EmojiPicker } from './EmojiPicker';
 import { rememberEmoji } from './recentEmojis';
 import { useAnchoredMessagePopover } from '@/hooks/useAnchoredMessagePopover';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import {
   AlertTriangle, ArrowDown, Check, Edit2, Forward, LockKeyhole, MoreHorizontal,
@@ -12,6 +12,8 @@ import {
 import { BrandLogo } from '@/components/branding';
 import { Badge, Button, Surface } from '@/components/ui';
 import type { ChatMessage, TransportMode } from '@/messaging/messageModel';
+import { messageCalendarDate, type MessageCalendarDate } from '@/messaging/messageCalendarDate';
+import { MessageDateSeparator } from './MessageDateSeparator';
 import type { DirectCallSummary } from '@/calls/directCallHistory';
 import { CallEventBubble } from '@/components/calls/CallEventBubble';
 import { DEMO_MESSAGING_CAPABILITIES, type MessagingCapabilities } from '@/messaging/messagingCapabilities';
@@ -55,7 +57,7 @@ export interface MessageListProps {
 }
 
 const noCallEvents: readonly DirectCallSummary[] = [];
-type TimelineEntry = { key: string; message: ChatMessage; call?: never }
+type TimelineEntry = { key: string; message: ChatMessage; date: MessageCalendarDate | null; call?: never }
   | { key: string; call: DirectCallSummary; message?: never };
 
 function formatTime(timestamp: string): string {
@@ -117,13 +119,16 @@ export function MessageList({
       .sort((a, b) => a.endedAt - b.endedAt || a.id.localeCompare(b.id));
     const entries: TimelineEntry[] = [];
     let nextCall = 0;
+    let previousDate: string | undefined;
     // Preserve authenticated message order; interleave local observations by their end time.
     for (const message of messages) {
       while (nextCall < calls.length && calls[nextCall]!.endedAt <= Date.parse(message.timestamp)) {
         const call = calls[nextCall++]!;
         entries.push({ key: `call:${call.id}`, call });
       }
-      entries.push({ key: `message:${message.id}`, message });
+      const date = messageCalendarDate(message.timestamp);
+      entries.push({ key: `message:${message.id}`, message, date: date?.key !== previousDate ? date : null });
+      previousDate = date?.key;
     }
     for (const call of calls.slice(nextCall)) entries.push({ key: `call:${call.id}`, call });
     return entries;
@@ -430,22 +435,27 @@ export function MessageList({
               if (entry.call) return <CallEventBubble key={entry.key} call={entry.call} />;
               const message = entry.message;
               const previous = timeline[index - 1]?.message;
-              const grouped = isGroupedWithPrevious(message, previous);
+              const grouped = !entry.date && isGroupedWithPrevious(message, previous);
               const isOutgoing = message.senderId === currentUserId;
 
               if (message.type === 'system') {
                 return (
+                  <Fragment key={entry.key}>
+                  {entry.date && <MessageDateSeparator date={entry.date} />}
                   <article className="message-system" key={entry.key} role="note" data-message-id={message.id}>
                     <span>{message.content}</span>
                     <time dateTime={message.timestamp} title={new Date(message.timestamp).toLocaleString()}>
                       {formatTime(message.timestamp)}
                     </time>
                   </article>
+                  </Fragment>
                 );
               }
 
               if (message.type === 'security_alert') {
                 return (
+                  <Fragment key={entry.key}>
+                  {entry.date && <MessageDateSeparator date={entry.date} />}
                   <article className="message-security-alert" key={entry.key} role="alert" data-message-id={message.id}>
                     <AlertTriangle size={18} aria-hidden="true" />
                     <div className="message-security-copy">
@@ -456,6 +466,7 @@ export function MessageList({
                       </time>
                     </div>
                   </article>
+                  </Fragment>
                 );
               }
 
@@ -482,6 +493,8 @@ export function MessageList({
               const originalReply = message.replyTo && messages.find(candidate => candidate.id === message.replyTo?.messageId && candidate.conversationId === message.conversationId);
 
               return (
+                <Fragment key={entry.key}>
+                {entry.date && <MessageDateSeparator date={entry.date} />}
                 <article
                   className={`message-row ${isOutgoing ? 'message-row-outgoing' : ''} ${grouped ? 'message-row-grouped' : ''}`}
                   key={entry.key}
@@ -494,7 +507,7 @@ export function MessageList({
                   }}
                 >
                   <div className="message-meta">
-                    {!grouped && <strong>{isOutgoing ? currentUserName === 'You' ? 'You' : `${currentUserName} (You)` : message.senderName}</strong>}
+                    {!grouped && <strong>{isOutgoing ? currentUserName : message.senderName}</strong>}
                     <time dateTime={message.timestamp} title={new Date(message.timestamp).toLocaleString()}>
                       {formatTime(message.timestamp)}
                     </time>
@@ -749,6 +762,7 @@ export function MessageList({
                     </div>
                   )}
                 </article>
+                </Fragment>
               );
             })}
           </div>

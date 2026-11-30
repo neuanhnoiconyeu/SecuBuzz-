@@ -2,6 +2,7 @@ import { decode, exact, identifier, parseEnvelope, timestamp } from '@/security/
 import type { EnvelopeV2 } from '@/security/e2ee/model';
 import type { PersistenceAck } from '@/security/e2ee/session';
 import type { BuzzEvent } from '../../../shared/buzz';
+import { parseVoiceRoomPresenceVersion } from '../../../shared/livekit';
 
 export function buzzEvent(input: unknown): BuzzEvent {
   const r = exact(input, ['id', 'conversationId', 'userId', 'displayName', 'timestamp']);
@@ -37,6 +38,105 @@ export interface TypingUpdate { conversationId: string; userId: string; displayN
 export interface PresenceUpdate { userId: string; status: 'online' | 'away' | 'busy' | 'offline' | 'unknown'; timestamp: string }
 export interface KeysChanged { conversationId: string; currentEpoch: { keyId: string; epoch: number } | null }
 export interface MessageDeleted { conversationId: string; messageId: string }
+export interface VoiceRoomMessageHint { roomId: string; messageId: string; sequence: number }
+export interface VoiceRoomDeletedHint { roomId: string }
+export interface VoiceRoomPresenceParticipantHint {
+  id: string;
+  userId?: string;
+  displayName: string;
+  avatar: 'initials' | 'smile' | 'star' | 'rocket' | 'cat';
+  avatarUrl: string | null;
+}
+export interface VoiceRoomPresenceEntryHint {
+  count: number;
+  participants: VoiceRoomPresenceParticipantHint[];
+}
+export interface VoiceRoomPresenceHint {
+  status: 'available' | 'unavailable';
+  rooms: Record<string, VoiceRoomPresenceEntryHint>;
+  version?: import('../../../shared/livekit').VoiceRoomPresenceVersion;
+}
+export interface UserProfileUpdated {
+  userId: string;
+  displayName: string;
+  avatar: 'initials' | 'smile' | 'star' | 'rocket' | 'cat';
+  avatarUrl: string | null;
+}
+export function voiceRoomMessageHint(input: unknown): VoiceRoomMessageHint {
+  const value = exact(input, ['roomId', 'messageId', 'sequence']);
+  identifier(value.roomId); identifier(value.messageId);
+  if (!Number.isSafeInteger(value.sequence) || (value.sequence as number) < 1) throw new Error('Invalid voice room sequence');
+  return value as unknown as VoiceRoomMessageHint;
+}
+export function voiceRoomDeletedHint(input: unknown): VoiceRoomDeletedHint {
+  const value = exact(input, ['roomId']);
+  identifier(value.roomId);
+  return value as unknown as VoiceRoomDeletedHint;
+}
+export function voiceRoomPresenceHint(input: unknown): VoiceRoomPresenceHint {
+  const keys = input && typeof input === 'object' && Object.prototype.hasOwnProperty.call(input, 'version')
+    ? ['status', 'rooms', 'version'] : ['status', 'rooms'];
+  const value = exact(input, keys);
+  const version = parseVoiceRoomPresenceVersion(value.version);
+  const stamp = version ? { version } : {};
+  if (!['available', 'unavailable'].includes(value.status as string)) throw new Error('Invalid voice room presence status');
+  if (!value.rooms || typeof value.rooms !== 'object' || Array.isArray(value.rooms)) throw new Error('Invalid voice room presence rooms');
+  if (value.status === 'unavailable') return { status: 'unavailable', rooms: {}, ...stamp };
+  const rooms: Record<string, VoiceRoomPresenceEntryHint> = {};
+  for (const [roomId, rawEntry] of Object.entries(value.rooms as Record<string, unknown>)) {
+    identifier(roomId);
+    const entry = exact(rawEntry, ['count', 'participants']);
+    if (!Number.isSafeInteger(entry.count) || (entry.count as number) < 0 || !Array.isArray(entry.participants)) {
+      throw new Error('Invalid voice room presence entry');
+    }
+    const participants: VoiceRoomPresenceParticipantHint[] = [];
+    for (const rawPerson of entry.participants) {
+      if (!rawPerson || typeof rawPerson !== 'object' || Array.isArray(rawPerson)) throw new Error('Invalid voice participant');
+      const obj = rawPerson as Record<string, unknown>;
+      const allowed = Object.prototype.hasOwnProperty.call(obj, 'userId')
+        ? ['id', 'userId', 'displayName', 'avatar', 'avatarUrl']
+        : ['id', 'displayName', 'avatar', 'avatarUrl'];
+      const person = exact(rawPerson, allowed);
+      identifier(person.id);
+      if (person.userId !== undefined) identifier(person.userId);
+      if (typeof person.displayName !== 'string' || !person.displayName.trim() || person.displayName.length > 160 || /[\u0000-\u001f\u007f-\u009f]/u.test(person.displayName)) {
+        throw new Error('Invalid participant displayName');
+      }
+      if (!['initials', 'smile', 'star', 'rocket', 'cat'].includes(person.avatar as string)) {
+        throw new Error('Invalid participant avatar');
+      }
+      if (person.avatarUrl !== null && (typeof person.avatarUrl !== 'string' || !/^\/api\/users\/[A-Za-z0-9._:-]+\/avatar(?:\?v=[A-Za-z0-9_-]+)?$/.test(person.avatarUrl))) {
+        throw new Error('Invalid participant avatarUrl');
+      }
+      participants.push({
+        id: person.id as string,
+        ...(person.userId !== undefined ? { userId: person.userId as string } : {}),
+        displayName: person.displayName,
+        avatar: person.avatar as VoiceRoomPresenceParticipantHint['avatar'],
+        avatarUrl: person.avatarUrl,
+      });
+    }
+    if (entry.count !== participants.length || new Set(participants.map(person => person.id)).size !== participants.length) {
+      throw new Error('Invalid voice room participant count');
+    }
+    rooms[roomId] = { count: participants.length, participants };
+  }
+  return { status: 'available', rooms, ...stamp };
+}
+export function userProfileUpdated(input: unknown): UserProfileUpdated {
+  const value = exact(input, ['userId', 'displayName', 'avatar', 'avatarUrl']);
+  identifier(value.userId);
+  if (typeof value.displayName !== 'string' || !value.displayName.trim() || value.displayName.length > 160 || /[\u0000-\u001f\u007f-\u009f]/u.test(value.displayName)) {
+    throw new Error('Invalid profile displayName');
+  }
+  if (!['initials', 'smile', 'star', 'rocket', 'cat'].includes(value.avatar as string)) {
+    throw new Error('Invalid profile avatar');
+  }
+  if (value.avatarUrl !== null && (typeof value.avatarUrl !== 'string' || !/^\/api\/users\/[A-Za-z0-9._:-]+\/avatar(?:\?v=[A-Za-z0-9_-]+)?$/.test(value.avatarUrl))) {
+    throw new Error('Invalid profile avatarUrl');
+  }
+  return value as unknown as UserProfileUpdated;
+}
 export function pinsChanged(input: unknown): { conversationId: string } {
   const value=exact(input,['conversationId']);identifier(value.conversationId);return value as unknown as {conversationId:string};
 }

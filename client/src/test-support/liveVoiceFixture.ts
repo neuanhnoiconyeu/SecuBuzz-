@@ -18,18 +18,31 @@ export class TestTrack {
 }
 export class TestPublication {
   track: TestTrack;
+  rawTrack: TestTrack;
   trackSid: string;
   isMuted = false;
+  isSubscribed = true;
   source: 'microphone' | 'camera' | 'screen_share';
-  constructor(kind: 'audio' | 'video', id: string) { this.track = new TestTrack(kind); this.trackSid = id; this.source = kind === 'audio' ? 'microphone' : 'camera'; }
+  setSubscribed: jest.Mock<void, [boolean]>;
+  constructor(kind: 'audio' | 'video', id: string, onSubscribeChange?: (subscribed: boolean) => void) {
+    this.rawTrack = new TestTrack(kind);
+    this.track = this.rawTrack;
+    this.trackSid = id;
+    this.source = kind === 'audio' ? 'microphone' : 'camera';
+    this.setSubscribed = jest.fn((subscribed: boolean) => {
+      this.isSubscribed = subscribed;
+      this.track = subscribed ? this.rawTrack : (undefined as unknown as TestTrack);
+      onSubscribeChange?.(subscribed);
+    });
+  }
 }
 export class TestParticipant {
   identity: string;
   name: string;
   trackPublications = new Map<string, TestPublication>();
   constructor(identity: string, name: string) { this.identity = identity; this.name = name; }
-  get audioTrackPublications() { return new Map([...this.trackPublications].filter(([, publication]) => publication.track.kind === 'audio')); }
-  get videoTrackPublications() { return new Map([...this.trackPublications].filter(([, publication]) => publication.track.kind === 'video')); }
+  get audioTrackPublications() { return new Map([...this.trackPublications].filter(([, publication]) => publication.rawTrack.kind === 'audio')); }
+  get videoTrackPublications() { return new Map([...this.trackPublications].filter(([, publication]) => publication.rawTrack.kind === 'video')); }
   get isMicrophoneEnabled() { return [...this.audioTrackPublications.values()].some((publication) => !publication.isMuted); }
   get isCameraEnabled() { return [...this.videoTrackPublications.values()].some((publication) => publication.source === 'camera' && !publication.isMuted); }
   get isScreenShareEnabled() { return [...this.videoTrackPublications.values()].some(publication => publication.source === 'screen_share' && !publication.isMuted); }
@@ -88,6 +101,23 @@ export class TestVoiceRoom extends EventEmitter {
     const publication = new TestPublication('video', `${person.identity}-camera`);
     person.trackPublications.set('video', publication);
     this.emit('trackPublished', publication, person); this.emit('trackSubscribed', publication.track, publication, person);
+    return publication;
+  }
+  addScreenShare(person: TestParticipant, options?: { autoSubscribe?: boolean; id?: string }) {
+    const autoSubscribe = options?.autoSubscribe ?? false;
+    const sid = options?.id ?? `${person.identity}-screen`;
+    const publication = new TestPublication('video', sid, (subscribed) => {
+      if (subscribed) this.emit('trackSubscribed', publication.rawTrack, publication, person);
+      else this.emit('trackUnsubscribed', publication.rawTrack, publication, person);
+    });
+    publication.source = 'screen_share';
+    if (!autoSubscribe) {
+      publication.isSubscribed = false;
+      publication.track = undefined as unknown as TestTrack;
+    }
+    person.trackPublications.set('screen', publication);
+    this.emit('trackPublished', publication, person);
+    if (autoSubscribe) this.emit('trackSubscribed', publication.rawTrack, publication, person);
     return publication;
   }
   speaking(people: TestParticipant[]) { this.activeSpeakers = people; this.emit('activeSpeakersChanged', people); }

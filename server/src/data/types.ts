@@ -54,7 +54,15 @@ export interface DataConversations {
 
 export interface DataSocial {
   listBlocks(context: DataContext, input: { readonly limit: string; readonly cursor?: string }): DataPage<{ readonly id: string }>;
-  ownProfile(context: DataContext): { readonly profile: { readonly presencePreference: unknown } };
+  ownProfile(context: DataContext): {
+    readonly profile: {
+      readonly id?: unknown;
+      readonly displayName?: unknown;
+      readonly avatar?: unknown;
+      readonly avatarUrl?: unknown;
+      readonly presencePreference: unknown;
+    };
+  };
   readonly repository: {
     friendship(a: string, b: string): unknown;
     isBlocked(a: string, b: string): boolean;
@@ -82,10 +90,13 @@ export interface DataAdapters {
 export interface DataApplication {
   readonly voiceRooms?: {
     authorize(context: DataContext, id: string): { id: string } | null;
+    list?(context: DataContext): { items: readonly { id: string }[] };
+    ids?(): readonly string[];
     deleted(): { id: string; deletedAt: string }[];
     setCleanup(handler: ((id: string) => Promise<void>) | null): void;
   };
   readonly setDirectCallTokenHandler?: (handler:((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse)=>Promise<boolean>)|null)=>void;
+  readonly setVoicePresenceHandler?: (handler:((req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse)=>Promise<boolean>)|null)=>void;
   readonly auth: DataAuth;
   readonly adapters: DataAdapters;
   readonly conversations: DataConversations;

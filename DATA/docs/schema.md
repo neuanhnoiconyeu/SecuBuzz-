@@ -223,3 +223,43 @@ the explicit avatar service.
 conversation; nickname targets and optional updater identities are user-owned
 references. These tables are included in DATA group snapshots so mutation and
 rollback checks cover V2.5 state as well as group and messaging data.
+
+## Voice Room chat persistence (V2.7)
+
+Migration `0017-voice-room-chat.sql` additively adds `VoiceRoomMessages` plus indexes
+`idx_voice_room_messages_room_seq` (`(room_id, message_seq DESC)`) and
+`idx_voice_room_messages_sender_request` (partial unique index on
+`(room_id, sender_id, request_id) WHERE request_id IS NOT NULL`).
+
+`VoiceRoomMessages` uses `message_seq INTEGER PRIMARY KEY` (matching migrations
+`0001`–`0016` without `AUTOINCREMENT`, avoiding `sqlite_sequence`) for monotonic
+room-scoped cursor pagination and idempotent retries, references `VoiceRooms(room_id)` and `Users(user_id)` with
+`ON DELETE RESTRICT`, enforces `body` length `1..2000` (trimmed non-empty), and leaves
+E2EE `Conversations`, `Messages`, `Attachments`, and direct calls untouched. Voice Room
+chat is server-stored plaintext over TLS (not end-to-end encrypted) and is included in
+DATA snapshot coverage (`SNAPSHOT_TABLES`) for rollback and isolation checks.
+
+Migration `0018-voice-room-chat-media.sql` rebuilds `VoiceRoomMessages` (preserving all rows, sequences, `ON DELETE RESTRICT` foreign keys, and indexes) to permit empty `body` (`length(body) <= 2000`) when accompanied by media, and adds `VoiceRoomAttachments` (`attachment_id`, `room_id`, `message_id`, `uploaded_by`, `storage_key`, `original_name`, `mime_type`, `media_kind`, `byte_size`, `sha256`, `duration_seconds`, `position`, `status`, `expires_at`, `created_at`) plus `idx_voice_room_attachments_room_msg` and `idx_voice_room_attachments_staged`. All foreign keys on `VoiceRoomAttachments` use `ON DELETE RESTRICT`, files reside cleanly in room-scoped server disk storage outside DM/group E2EE `Attachments`, and `VoiceRoomAttachments` is covered by `SNAPSHOT_TABLES`.
+
+Migration `0019-voice-room-chat-lifecycle.sql` additively adds nullable `edited_at` and `deleted_at` columns to `VoiceRoomMessages` so room authors can edit plaintext messages and soft-delete messages via server-authoritative tombstones (clearing `body` and marking associated `VoiceRoomAttachments` as `deleted` without removing unrelated files or encrypted Messenger `Attachments`).
+
+
+## Viewer-local nicknames (canonical 0020)
+
+Migration `0020-viewer-conversation-nicknames.sql` adds `ViewerConversationNicknames` keyed by `(conversation_id, viewer_user_id, target_user_id)`, with `idx_viewer_conversation_nicknames` indexing viewer/conversation lookups. The authenticated session supplies the viewer ID for every read, upsert and delete. Both self and peer labels are private to that viewer; shared conversation themes are unchanged. Messenger and Voice peer-label projections use this same store.
+
+`ConversationNicknames` remains an immutable historical data source for this rollout: no automatic import, last-writer reassignment, repair, or legacy fallback is performed. New private maps start empty. Users may explicitly save new preferences. Any selective historical import requires a separately reviewed ownership mapping and explicit authorization. Voice self display remains the global profile display name; a conversation self nickname does not rename an account.
+
+## Shared conversation nickname schema (version 21)
+
+`0021-shared-conversation-nicknames.sql` creates `SharedConversationNicknames`
+with primary key `(conversation_id, target_user_id)`. `ConversationNicknameEvents`
+has an append-only integer event sequence, UUID, conversation, authenticated actor,
+target, canonical display-name snapshots, nullable new nickname, and timestamp;
+`idx_conversation_nickname_events` supports conversation-scoped descending history.
+`ConversationNicknameOperations` has primary key
+`(conversation_id, actor_user_id, operation_id)` and stores a patch fingerprint and
+change count for retry deduplication. All foreign keys use `ON DELETE RESTRICT`.
+The existing v19 `ConversationNicknames` and v20 `ViewerConversationNicknames` tables
+and their rows are preserved without backfill or read fallback. Nickname events are
+conversation-visible metadata and never enter E2EE `Messages` or `Attachments`.

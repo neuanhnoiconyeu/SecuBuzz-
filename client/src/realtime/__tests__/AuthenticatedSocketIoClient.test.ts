@@ -196,3 +196,49 @@ test('presence and receipt events require known participants; unknown visibility
   s.fire('message:read', { ...ack, status: 'read', userId: 'bob' }); s.fire('message:read', { ...ack, status: 'read', userId: 'foreign' });
   expect(h.events.presence).toHaveBeenCalledTimes(1); expect(h.events.receipt).toHaveBeenCalledTimes(1); h.client.dispose();
 });
+
+test('voice-room:presence forwards validated pre-join presence and drops malformed payloads', async () => {
+  const h = setup(); h.client.start(); await flush(); const s = h.sockets[0]!;
+  const events: unknown[] = [];
+  h.client.voiceRooms.subscribe((event) => events.push(event));
+  s.fire('voice-room:presence', {
+    status: 'available',
+    rooms: {
+      lounge: {
+        count: 1,
+        participants: [{ id: 'bob', userId: 'bob', displayName: 'Bob', avatar: 'star', avatarUrl: '/api/users/bob/avatar?v=b1' }],
+      },
+    },
+  });
+  s.fire('voice-room:presence', { status: 'bogus', rooms: {} });
+  s.fire('voice-room:presence', { status: 'unavailable', rooms: {} });
+  expect(events).toEqual([
+    {
+      type: 'presence-updated',
+      status: 'available',
+      rooms: {
+        lounge: {
+          count: 1,
+          participants: [{ id: 'bob', userId: 'bob', displayName: 'Bob', avatar: 'star', avatarUrl: '/api/users/bob/avatar?v=b1' }],
+        },
+      },
+    },
+    { type: 'presence-updated', status: 'unavailable', rooms: {} },
+  ]);
+  h.client.dispose();
+});
+
+test('voice presence ordering survives Socket.IO validation, including unavailable snapshots', async () => {
+  const h = setup(); h.client.start(); await flush(); const socket = h.sockets[0]!;
+  const events: unknown[] = [];
+  h.client.voiceRooms.subscribe(event => events.push(event));
+  const version = { epoch: '11111111-1111-4111-8111-111111111111', sequence: 7 };
+  const available = { status: 'available', rooms: { lounge: { count: 0, participants: [] } }, version };
+  const unavailable = { status: 'unavailable', rooms: {}, version: { ...version, sequence: 8 } };
+  socket.fire('voice-room:presence', available);
+  socket.fire('voice-room:presence', unavailable);
+  socket.fire('voice-room:presence', { ...available, version: { ...version, sequence: -1 } });
+  socket.fire('voice-room:presence', { ...available, rooms: { lounge: { count: 2, participants: [] } } });
+  expect(events).toEqual([{ type: 'presence-updated', ...available }, { type: 'presence-updated', ...unavailable }]);
+  h.client.dispose();
+});

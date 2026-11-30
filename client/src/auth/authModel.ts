@@ -129,5 +129,6 @@ export class AuthError extends Error {
 }
 
 export function copyAuthUser(user: AuthUser): AuthUser {
-  return { id: user.id, username: user.username, displayName: user.displayName, avatar: user.avatar, isDemo: user.isDemo };
+  return { id: user.id, username: user.username, displayName: user.displayName, avatar: user.avatar,
+    ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}), isDemo: user.isDemo };
 }

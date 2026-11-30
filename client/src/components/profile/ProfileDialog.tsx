@@ -72,11 +72,14 @@ export function ProfileDialog({
   const [draft, setDraft] = useState<EditableProfileFields>(emptyDraft);
   const [errors, setErrors] = useState<ProfileFieldErrors>({});
   const [saveError, setSaveError] = useState('');
+  const [avatarNotice, setAvatarNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
   const submitLock = useRef(false);
   const saveAttempted = useRef(false);
+  const focusUploadOnEdit = useRef(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const avatarTriggerRef = useRef<HTMLButtonElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const statusInputRef = useRef<HTMLInputElement>(null);
   const firstAvatarRef = useRef<HTMLInputElement>(null);
@@ -90,7 +93,9 @@ export function ProfileDialog({
       setEditing(false);
       setErrors({});
       setSaveError('');
+      setAvatarNotice('');
       saveAttempted.current = false;
+      focusUploadOnEdit.current = false;
       setAvatarPreviewUrl((current) => {
         if (current) URL.revokeObjectURL(current);
         return null;
@@ -104,8 +109,16 @@ export function ProfileDialog({
 
   useEffect(() => {
     if (!open) return;
-    if (editing) nameInputRef.current?.focus();
-    else if (wasEditing.current) editButtonRef.current?.focus();
+    if (editing) {
+      if (focusUploadOnEdit.current && avatarTriggerRef.current) {
+        focusUploadOnEdit.current = false;
+        avatarTriggerRef.current.focus();
+      } else {
+        nameInputRef.current?.focus();
+      }
+    } else if (wasEditing.current) {
+      editButtonRef.current?.focus();
+    }
     wasEditing.current = editing;
   }, [editing, open]);
 
@@ -119,6 +132,7 @@ export function ProfileDialog({
     if (profile) setDraft(profileFields(profile));
     setErrors({});
     setSaveError('');
+    setAvatarNotice('');
     saveAttempted.current = false;
     setEditing(false);
   };
@@ -166,6 +180,69 @@ export function ProfileDialog({
       else setSaveError('Your profile could not be updated. Your changes are still here.');
     } catch {
       setSaveError('Your profile could not be updated. Your changes are still here.');
+    } finally {
+      submitLock.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleAvatarFileSelected = async (file: File | undefined) => {
+    if (!file || !onUploadAvatar || busy || submitLock.current) return;
+    const normalizedType = file.type.split(';')[0]?.trim().toLowerCase() ?? '';
+    const supportedMime = normalizedType
+      ? ['image/png', 'image/jpeg', 'image/webp'].includes(normalizedType)
+      : /\.(png|jpe?g|webp)$/i.test(file.name);
+    if (!supportedMime) {
+      setAvatarNotice('');
+      setErrors((current) => ({ ...current, avatar: 'Choose a PNG, JPEG, or WebP image.' }));
+      return;
+    }
+    if (file.size === 0 || file.size > 2 * 1024 * 1024) {
+      setAvatarNotice('');
+      setErrors((current) => ({ ...current, avatar: 'Avatar image must be 2 MB or smaller.' }));
+      return;
+    }
+    const preview = URL.createObjectURL(file);
+    setAvatarPreviewUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return preview; });
+    setErrors((current) => { const next = { ...current }; delete next.avatar; return next; });
+    setSaveError('');
+    setAvatarNotice('');
+    saveAttempted.current = true;
+    submitLock.current = true;
+    setSubmitting(true);
+    try {
+      const ok = await onUploadAvatar(file);
+      if (ok) {
+        setAvatarNotice('Profile photo updated.');
+      } else {
+        setSaveError('Your photo could not be uploaded. Your previous photo was kept.');
+      }
+    } catch {
+      setSaveError('Your photo could not be uploaded. Your previous photo was kept.');
+    } finally {
+      submitLock.current = false;
+      setSubmitting(false);
+      setAvatarPreviewUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return null; });
+    }
+  };
+
+  const handleAvatarRemoved = async () => {
+    if (!onRemoveAvatar || busy || submitLock.current) return;
+    setErrors((current) => { const next = { ...current }; delete next.avatar; return next; });
+    setSaveError('');
+    setAvatarNotice('');
+    saveAttempted.current = true;
+    submitLock.current = true;
+    setSubmitting(true);
+    try {
+      const ok = await onRemoveAvatar();
+      if (ok) {
+        setAvatarNotice('Profile photo removed.');
+      } else {
+        setSaveError('Your photo could not be removed. Try again.');
+      }
+    } catch {
+      setSaveError('Your photo could not be removed. Try again.');
     } finally {
       submitLock.current = false;
       setSubmitting(false);
@@ -239,47 +316,20 @@ export function ProfileDialog({
                 onChange={async (event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
-                  if (!file) return;
-                  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-                    setErrors((current) => ({ ...current, avatar: 'Choose a PNG, JPEG, or WebP image.' }));
-                    return;
-                  }
-                  if (file.size === 0 || file.size > 2 * 1024 * 1024) {
-                    setErrors((current) => ({ ...current, avatar: 'Avatar image must be 2 MB or smaller.' }));
-                    return;
-                  }
-                  const preview = URL.createObjectURL(file);
-                  setAvatarPreviewUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return preview; });
-                  setErrors((current) => { const next = { ...current }; delete next.avatar; return next; });
-                  setSaveError('');
-                  setSubmitting(true);
-                  try {
-                    const ok = await onUploadAvatar(file);
-                    if (!ok) setSaveError('Your photo could not be uploaded. Try another image.');
-                  } finally {
-                    setSubmitting(false);
-                    setAvatarPreviewUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return null; });
-                  }
+                  await handleAvatarFileSelected(file);
                 }}
               />
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => avatarInputRef.current?.click()}>
+              <Button ref={avatarTriggerRef} type="button" size="sm" variant="outline" disabled={busy} onClick={() => avatarInputRef.current?.click()}>
                 {profile.avatarUrl ? 'Replace photo' : 'Upload photo'}
               </Button>
               {profile.avatarUrl && onRemoveAvatar && (
-                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={async () => {
-                  setSaveError('');
-                  setSubmitting(true);
-                  try {
-                    const ok = await onRemoveAvatar();
-                    if (!ok) setSaveError('Your photo could not be removed. Try again.');
-                  } finally {
-                    setSubmitting(false);
-                  }
-                }}>
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void handleAvatarRemoved()}>
                   Remove photo
                 </Button>
               )}
               <span className="ui-field-message">PNG, JPEG, or WebP up to 2 MB. Falls back to your chosen look or initials when removed.</span>
+              {errors.avatar && <p className="profile-field-error" id="profile-avatar-error" role="alert">{errors.avatar}</p>}
+              {avatarNotice && <p className="ui-field-message" role="status">{avatarNotice}</p>}
             </div>
           )}
           <TextInput
@@ -329,7 +379,7 @@ export function ProfileDialog({
                 </label>
               ))}
             </div>
-            {errors.avatar && <p className="profile-field-error" id="profile-avatar-error">{errors.avatar}</p>}
+            {!(remote && onUploadAvatar) && errors.avatar && <p className="profile-field-error" id="profile-avatar-error">{errors.avatar}</p>}
           </fieldset>
 
           <div className="ui-field profile-presence-field">
@@ -363,6 +413,21 @@ export function ProfileDialog({
               <h3 className="display-heading display-heading--section">{profile.displayName}</h3>
               <p className="profile-username">@{profile.username}</p>
               <Badge status="info">{remote ? 'Registered account' : 'Local demo identity'}</Badge>
+              {remote && onUploadAvatar && (
+                <div className="profile-summary-photo-action">
+                  <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => {
+                    setDraft(profileFields(profile));
+                    setErrors({});
+                    setSaveError('');
+                    setAvatarNotice('');
+                    saveAttempted.current = false;
+                    focusUploadOnEdit.current = true;
+                    setEditing(true);
+                  }}>
+                    {profile.avatarUrl ? 'Change photo' : 'Add photo'}
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
           <div className="profile-status">

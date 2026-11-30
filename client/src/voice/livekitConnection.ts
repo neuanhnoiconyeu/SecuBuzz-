@@ -166,7 +166,7 @@ export class LiveKitConnectionService {
     const open = async () => {
       const details = await this.#token(roomId, abort.signal);
       if (!current()) throw new LiveKitConnectionError('cancelled');
-      const room = this.#options.createRoom ? await this.#options.createRoom() : await createSdkRoom();
+      const room = this.#options.createRoom ? await this.#options.createRoom() : await createSdkRoom(this.#options.purpose ?? 'voice-room');
       if (!current()) { await room.disconnect(true); throw new LiveKitConnectionError('cancelled'); }
       this.#room = room;
       this.#participantIds = details.peerIdentity ? new Set([details.participantIdentity, details.peerIdentity]) : null;
@@ -210,11 +210,12 @@ export class LiveKitConnectionService {
   }
 }
 
-async function createSdkRoom(): Promise<LiveKitRoomPort> {
+async function createSdkRoom(purpose: 'voice-room' | 'direct-call'): Promise<LiveKitRoomPort> {
   const sdk = new (await import('livekit-client')).Room({ adaptiveStream: true, dynacast: true,
     publishDefaults: { stopMicTrackOnMute: true } });
   return { media: sdk, get state() { return sdk.state; },
-    connect: (url, token) => sdk.connect(url, token), disconnect: (stopTracks) => sdk.disconnect(stopTracks),
+    connect: (url, token) => sdk.connect(url, token, purpose === 'voice-room' ? { autoSubscribe: false } : undefined),
+    disconnect: (stopTracks) => sdk.disconnect(stopTracks),
     on: (event, listener) => sdk.on(event, listener), off: (event, listener) => sdk.off(event, listener) };
 }
 

@@ -74,17 +74,36 @@ export function FriendsPage({ canMessage, controller, currentUser, onMessage, lo
     ...snapshot.outgoingRequests.map((request) => request.user), ...controller.searchResults,
     ...(currentUser ? [currentUser] : []),
   ];
-  const profile = loadPublicProfile ? remoteProfile : selectedProfile ? allUsers.find((user) => user.id === selectedProfile.id) ?? selectedProfile : null;
+  const profile = loadPublicProfile
+    ? remoteProfile
+    : selectedProfile ? allUsers.find((user) => user.id === selectedProfile.id) ?? selectedProfile : null;
   const selectedId = selectedProfile?.id;
+  const loadedPublicIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!loadPublicProfile || !selectedId) return;
+    if (!loadPublicProfile || !selectedId) {
+      loadedPublicIdRef.current = null;
+      return;
+    }
     const controller = new AbortController();
     let active = true;
-    setRemoteProfile(null); setPublicError(''); setPublicLoading(true);
+    const isInitialForSelection = loadedPublicIdRef.current !== selectedId;
+    if (isInitialForSelection) {
+      setRemoteProfile(null);
+      setPublicLoading(true);
+    }
+    setPublicError('');
     if (!isPending) void loadPublicProfile(selectedId, controller.signal).then(user => {
-      if (active) setRemoteProfile(user);
-    }, failure => { if (active) setPublicError(safeApiMessage(failure, 'This public profile could not be loaded. Try again.')); })
-      .finally(() => { if (active) setPublicLoading(false); });
+      if (active) {
+        loadedPublicIdRef.current = selectedId;
+        setRemoteProfile(user);
+      }
+    }, failure => {
+      if (active) {
+        loadedPublicIdRef.current = null;
+        setRemoteProfile(null);
+        setPublicError(safeApiMessage(failure, 'This public profile could not be loaded. Try again.'));
+      }
+    }).finally(() => { if (active) setPublicLoading(false); });
     return () => { active = false; controller.abort(); };
   }, [isPending, loadPublicProfile, publicRevision, selectedId, snapshot]);
 
@@ -206,7 +225,7 @@ export function FriendsPage({ canMessage, controller, currentUser, onMessage, lo
 
   const person = (user: FriendUser, status: RelationshipStatus) => (
     <div className="friends-person">
-      <ProfileAvatar displayName={user.displayName} avatar={user.avatar} />
+      <ProfileAvatar displayName={user.displayName} avatar={user.avatar} avatarUrl={user.avatarUrl ?? null} />
       <div className="friends-identity">
         <span className="friends-name">{user.displayName}</span>
         <span className="friends-username">@{user.username}</span>
@@ -398,7 +417,7 @@ export function FriendsPage({ canMessage, controller, currentUser, onMessage, lo
         {profile && (
           <div className="friends-profile">
             <div className="friends-profile-identity">
-              <ProfileAvatar displayName={profile.displayName} avatar={profile.avatar} size="lg" />
+              <ProfileAvatar displayName={profile.displayName} avatar={profile.avatar} avatarUrl={profile.avatarUrl ?? null} size="lg" />
               <div><h3 className="display-heading display-heading--section">{profile.displayName}</h3>
                 <p className="friends-username">@{profile.username}</p></div>
             </div>

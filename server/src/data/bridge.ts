@@ -8,7 +8,8 @@ import { createDataConnectionBinder } from './binder.ts';
 import { observeDataChanges } from './changes.ts';
 import { assertDataApplication, DataBridgeError } from './types.ts';
 import {createDataCallResolver} from './calls.ts';
-import {loadLiveKitConfig,createDirectCallMediaLifecycle,createLiveKitHttpHandler,type LiveKitConfig} from '../livekit/index.ts';
+import {loadLiveKitConfig,createDirectCallMediaLifecycle,createLiveKitHttpHandler,createLiveKitPresenceService,createVoicePresenceHttpHandler,type LiveKitConfig} from '../livekit/index.ts';
+import type { VoicePresenceAvatar } from '../../../shared/livekit.ts';
 import {extractSessionCookie} from '../realtime/cookies.ts';
 import type {DirectCallOptions} from '../calls/config.ts';
 import { catalogRoomName } from '../livekit/config.ts';
@@ -104,6 +105,18 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
       if (data.voiceRooms?.deleted().some(room=>room.id===id)) await communityMedia.deleteRoom(catalogRoomName(id));
       return false;
     }} : {}),
+    catalogParticipantMetadata: async (actor) => {
+      try {
+        const { profile } = data.social.ownProfile({ userId: actor.userId, sessionId: actor.sessionId });
+        return JSON.stringify({
+          userId: actor.userId,
+          ...(typeof profile.avatar === 'string' ? { avatar: profile.avatar } : {}),
+          ...(typeof profile.avatarUrl === 'string' ? { avatarUrl: profile.avatarUrl } : {}),
+        });
+      } catch {
+        return JSON.stringify({ userId: actor.userId });
+      }
+    },
     sessionResolver:data.adapters.sessionResolver as NonNullable<RealtimeServerOptions['sessionResolver']>,authorizer,directCalls:realtime,
     resolveTransportSecurity:request=>transportSecurityFor(config)({remoteAddress:request.socket.remoteAddress??'',encrypted:'encrypted' in request.socket&&request.socket.encrypted===true,
       forwardedProto:typeof request.headers['x-forwarded-proto']==='string'?request.headers['x-forwarded-proto']:null}),
@@ -113,7 +126,115 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
       const proof=data.auth.csrfProof(cookie.value,null,token);
       return proof.type==='session'&&'sessionId'in proof&&proof.sessionId===actor.sessionId&&'userId'in proof&&proof.userId===actor.userId;
     }});
-  data.setDirectCallTokenHandler?.(tokenHandler);
+  const resolvePresenceUser = (userId: string) => {
+    try {
+      const row = data.social.repository.active(userId) as {
+        display_name?: unknown;
+        username?: unknown;
+        avatar?: unknown;
+        avatar_sha256?: unknown;
+      } | null;
+      if (!row) return null;
+      const displayName =
+        typeof row.display_name === 'string' && row.display_name.trim()
+          ? row.display_name.trim()
+          : typeof row.username === 'string' && row.username.trim()
+            ? row.username.trim()
+            : '';
+      if (!displayName) return null;
+      const avatar = (['initials', 'smile', 'star', 'rocket', 'cat'].includes(String(row.avatar))
+        ? row.avatar
+        : 'initials') as VoicePresenceAvatar;
+      const avatarUrl =
+        typeof row.avatar_sha256 === 'string' && /^[a-f0-9]{12,64}$/i.test(row.avatar_sha256)
+          ? `/api/users/${userId}/avatar?v=${row.avatar_sha256.slice(0, 12)}`
+          : null;
+      return { displayName, avatar, avatarUrl };
+    } catch {
+      return null;
+    }
+  };
+  const presenceService = createLiveKitPresenceService({
+    config: livekit,
+    roomService: communityMedia,
+    listRoomIds: (actor) => {
+      if (!data.voiceRooms) return [];
+      if (actor && typeof data.voiceRooms.list === 'function') {
+        try {
+          return data.voiceRooms.list({ userId: actor.userId, sessionId: actor.sessionId }).items.map((item) => item.id);
+        } catch {
+          return [];
+        }
+      }
+      if (typeof data.voiceRooms.ids === 'function') {
+        try {
+          return data.voiceRooms.ids();
+        } catch {
+          return [];
+        }
+      }
+      const deleted = new Set(data.voiceRooms.deleted().map((item) => item.id));
+      return ['lounge', 'study-room', 'dev-corner'].filter((id) => !deleted.has(id));
+    },
+    resolveUserIdentity: resolvePresenceUser,
+    isBlocked: (viewerUserId, otherUserId) => {
+      try { return data.social.repository.isBlocked(viewerUserId, otherUserId); }
+      catch { return true; }
+    },
+  });
+  const presenceHttpHandler = createVoicePresenceHttpHandler({
+    presence: presenceService,
+    allowedOrigins: config.origins,
+    sessionCookieName: config.sessionCookie,
+    sessionResolver: data.adapters.sessionResolver as NonNullable<RealtimeServerOptions['sessionResolver']>,
+    resolveTransportSecurity: request => transportSecurityFor(config)({
+      remoteAddress: request.socket.remoteAddress ?? '',
+      encrypted: 'encrypted' in request.socket && request.socket.encrypted === true,
+      forwardedProto: typeof request.headers['x-forwarded-proto'] === 'string' ? request.headers['x-forwarded-proto'] : null,
+    }),
+  });
+  data.setVoicePresenceHandler?.(presenceHttpHandler);
+
+  let stopped = false;
+  const presenceTimers = new Set<NodeJS.Timeout>();
+  let lastPresenceSignature: string | null = null;
+  let lastPresenceSentAt = 0;
+  let presenceSyncing = false;
+  const syncPresence = async () => {
+    if (stopped || presenceSyncing || realtime.getStats().connections === 0) return;
+    presenceSyncing = true;
+    try {
+      const collected = await presenceService.collect();
+      if (stopped) return;
+      // A bounded heartbeat supplies unchanged initial snapshots to new/reconnected viewers
+      // and lets clients stop their per-viewer fallback polling while realtime is healthy.
+      if (collected.signature !== lastPresenceSignature || Date.now() - lastPresenceSentAt >= 10_000) {
+        lastPresenceSignature = collected.signature;
+        lastPresenceSentAt = Date.now();
+        await realtime.notifyVoiceRoomPresence(presenceService.project(collected));
+      }
+    } catch {
+      /* Presence notifications never abort the realtime host. */
+    } finally {
+      presenceSyncing = false;
+    }
+  };
+  const schedulePresenceBurst = () => {
+    if (stopped || !communityMedia) return;
+    for (const delayMs of [300, 1000, 2500]) {
+      const timer = setTimeout(() => {
+        presenceTimers.delete(timer);
+        void syncPresence();
+      }, delayMs);
+      timer.unref();
+      presenceTimers.add(timer);
+    }
+  };
+  data.setDirectCallTokenHandler?.(async (req, res) => {
+    const handled = await tokenHandler(req, res);
+    if (handled && res.statusCode === 200) schedulePresenceBurst();
+    return handled;
+  });
 
   // Tombstones survive process restarts. Reap again through the short token admission
   // window: LiveKit JWTs already issued cannot be individually revoked.
@@ -125,7 +246,7 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
     catch (error) { if ((error as {code?:string})?.code !== 'not_found') throw new Error('Voice room cleanup is unavailable.'); }
   };
   data.voiceRooms?.setCleanup(cleanupRoom);
-  let reaping = false, stopped = false;
+  let reaping = false;
   const reap = async () => {
     if (reaping || stopped || !roomService) return; reaping = true;
     try { for (const room of data.voiceRooms!.deleted()) {
@@ -135,6 +256,13 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
       }
     } } finally { reaping = false; }
   };
+  const presenceCanPoll = Boolean(
+    communityMedia &&
+    typeof communityMedia.listRooms === 'function' &&
+    typeof communityMedia.listParticipants === 'function',
+  );
+  const presenceInterval = presenceCanPoll ? setInterval(() => { void syncPresence(); }, 2500) : null;
+  presenceInterval?.unref();
   const roomSweep = roomService ? setInterval(() => { void reap(); }, 2000) : null;
   roomSweep?.unref(); void reap();
 
@@ -151,8 +279,14 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
     close() {
       closing ??= (async () => {
         observer?.dispose();
-        stopped = true; if (roomSweep) clearInterval(roomSweep); data.voiceRooms?.setCleanup(null);
+        stopped = true;
+        for (const timer of presenceTimers) clearTimeout(timer);
+        presenceTimers.clear();
+        if (presenceInterval) clearInterval(presenceInterval);
+        if (roomSweep) clearInterval(roomSweep);
+        data.voiceRooms?.setCleanup(null);
         data.setDirectCallTokenHandler?.(null);
+        data.setVoicePresenceHandler?.(null);
         await realtime.close();
       })();
       return closing;

@@ -21,6 +21,7 @@ function createConversationRouter(service,middleware) {
         res.status(result.created ? 201 : 200).json({conversation:result.conversation});
     });
     router.get('/:id',(req,res)=>res.json(service.detail(req.auth,req.params.id,req.query)));
+    router.get('/:id/nickname-events',(req,res)=>res.json(service.nicknameEvents(req.auth,req.params.id,req.query)));
     router.patch('/:id/preferences',(req,res)=>res.json(service.updatePreferences(req.auth,req.csrfProof,req.params.id,req.body,req.query)));
     router.use((req,res)=>sendError(res,'NOT_FOUND',404));
     return router;

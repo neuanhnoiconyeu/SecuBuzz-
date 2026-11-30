@@ -43,6 +43,9 @@ Starting the existing `npm start` also applies pending migrations before mountin
 | `0014-voice-rooms.sql` | Adds the persistent authenticated community-room catalog and protected defaults. |
 | `0015-conversation-customization.sql` | Adds profile avatars, conversation themes and nicknames. This immutable file retains its recorded checksum. |
 | `0016-customization-retention.sql` | Rebuilds the three customization tables with restrictive foreign keys, preserving rows and avatar revision triggers. |
+| `0017-voice-room-chat.sql` | Adds `VoiceRoomMessages` and its room sequence/idempotency indexes for persistent room-scoped plaintext Voice Room chat. |
+| `0018-voice-room-chat-media.sql` | Rebuilds `VoiceRoomMessages` to permit attachment-only or voice-only captions and adds `VoiceRoomAttachments` with restrictive foreign keys for room-scoped file attachments and recorded voice messages. |
+| `0019-voice-room-chat-lifecycle.sql` | Additively adds nullable `edited_at` and `deleted_at` columns to `VoiceRoomMessages` for plaintext Voice Room message editing and soft-delete tombstone lifecycle. |
 
 The runner obtains a `BEGIN IMMEDIATE` writer lock, validates existing history, applies **all** pending versions and checks foreign keys within one transaction. Failures roll back the entire pending batch, including the migration ledger and Messages rebuild. Already committed earlier versions remain intact. Success records each version once. Repeating the command reports zero migrations applied.
 
@@ -172,3 +175,62 @@ referential integrity before commit. Test this upgrade against a disposable
 backup before deploying; existing V2 primary Docker ledgers recorded `0013`–`0014`
 under pre-merge names before `0013-attachment-lifecycle.sql` landed on `main` and
 require cold-backup migration/rebuild planning before startup on merged code.
+
+## V2.7 persistent Voice Room chat migration
+
+`0017-voice-room-chat.sql` additively creates `VoiceRoomMessages` alongside
+`idx_voice_room_messages_room_seq` and `idx_voice_room_messages_sender_request`,
+bound to `VoiceRooms(room_id)` and `Users(user_id)` with `ON DELETE RESTRICT`.
+Messages are stored server-side in plaintext over authenticated TLS transport (not
+end-to-end encrypted) and are strictly isolated from encrypted DM/group `Conversations`
+and `Messages`. Using `INTEGER PRIMARY KEY` on `message_seq` (without
+`AUTOINCREMENT`, matching `0001`–`0016` and keeping schema baseline checks clean
+without introducing `sqlite_sequence`) maintains monotonic room-scoped pagination
+cursors while rows remain append-only.
+
+`0018-voice-room-chat-media.sql` rebuilds `VoiceRoomMessages` transactionally
+(preserving all rows, sequences, restrictive foreign keys, and indexes) to permit empty
+`body` (`length(body) <= 2000`) for attachment-only or voice-only messages, and adds
+`VoiceRoomAttachments` plus `idx_voice_room_attachments_room_msg` and
+`idx_voice_room_attachments_staged` (with `ON DELETE RESTRICT` foreign keys to
+`VoiceRooms(room_id)`, `VoiceRoomMessages(message_id)`, and `Users(user_id)`).
+Room Chat files and recorded voice messages are stored cleanly in room-scoped disk
+storage outside encrypted DM/group `Attachments`.
+
+Migrations `0017-voice-room-chat.sql` and `0018-voice-room-chat-media.sql` are one-way,
+preserve all existing rows and prior ledger checksums, and have no destructive
+down-migration. Before upgrading an existing database or reconciling pre-merge Docker
+ledgers (`0013-voice-rooms.sql`, `0014-conversation-customization.sql`), take a cold
+backup of `sqlite-data` and `private-storage` together and verify the upgrade on a
+disposable copy first.
+
+
+## Viewer-local nicknames (canonical 0020)
+
+Migration `0020-viewer-conversation-nicknames.sql` adds `ViewerConversationNicknames` keyed by `(conversation_id, viewer_user_id, target_user_id)`, with `idx_viewer_conversation_nicknames` indexing viewer/conversation lookups. The authenticated session supplies the viewer ID for every read, upsert and delete. Both self and peer labels are private to that viewer; shared conversation themes are unchanged. Messenger and Voice peer-label projections use this same store.
+
+`ConversationNicknames` remains an immutable historical data source for this rollout: no automatic import, last-writer reassignment, repair, or legacy fallback is performed. New private maps start empty. Users may explicitly save new preferences. Any selective historical import requires a separately reviewed ownership mapping and explicit authorization. Voice self display remains the global profile display name; a conversation self nickname does not rename an account.
+
+## Shared conversation nicknames (canonical 0021)
+
+`0021-shared-conversation-nicknames.sql` adds empty `SharedConversationNicknames`,
+`ConversationNicknameEvents`, and `ConversationNicknameOperations` tables, plus
+`idx_conversation_nickname_events`. The new mapping is keyed by conversation and
+target user. Neither historical `ConversationNicknames` nor viewer-owned
+`ViewerConversationNicknames` rows are imported, overwritten, or deleted. Members
+explicitly set new shared nicknames after upgrade; any history reconciliation needs
+a separately reviewed policy and approval.
+
+An authenticated conversation member may set or clear a self or peer nickname.
+The immediate SQLite transaction serializes concurrent edits, records one event
+for each actual value change, and remembers the actor-scoped operation ID so retries
+cannot duplicate notices. No-op writes create no event or realtime hint. Events are
+server-readable conversation metadata, separate from encrypted `Messages`, with
+member-authorized cursor pagination. The HTTP bridge sends only an authorized
+conversation ID hint through Socket.IO; clients fetch the shared snapshot and event
+history. This migration is one-way. Rehearse it on an isolated v20 backup and
+preserve both primary volumes before a coordinated backend/frontend update.
+Voice Room labels use the shared values only when all of the viewer's eligible
+direct conversations agree for that person; a missing nickname counts as the
+canonical name. Conflicting self or peer names fall back to the canonical
+account display name. Voice room records retain canonical names.

@@ -13,7 +13,7 @@ import { parseMessageEnvelopeV2 } from '../e2ee/envelope.ts';
 import { safeLog } from './logger.ts';
 import { MessageRouter } from './messages.ts';
 import { PresenceManager } from './presence.ts';
-import { CLIENT_EVENT_NAMES, CLIENT_EVENTS, connectError, errorAck, SERVER_EVENTS, type ClientEventName, type KeysChangedEvent } from './protocol.ts';
+import { CLIENT_EVENT_NAMES, CLIENT_EVENTS, connectError, errorAck, SERVER_EVENTS, type ClientEventName, type KeysChangedEvent, type UserProfileUpdatedEvent, type VoiceRoomPresenceEvent } from './protocol.ts';
 import { ReceiptRouter } from './receipts.ts';
 import {
   ConnectionRegistry,
@@ -97,6 +97,12 @@ export interface RealtimeServerHandle {
   notifyMessageEdited(conversationId:string,messageId:string):Promise<number>;
   notifyPinsChanged(conversationId: string): Promise<number>;
   notifyReactionsChanged(conversationId: string, messageId: string): Promise<number>;
+  notifyVoiceRoomMessage(roomId: string, messageId: string, sequence: number): Promise<number>;
+  notifyVoiceRoomMessageEdited(roomId: string, messageId: string, sequence: number): Promise<number>;
+  notifyVoiceRoomMessageDeleted(roomId: string, messageId: string, sequence: number): Promise<number>;
+  notifyVoiceRoomDeleted(roomId: string): Promise<number>;
+  notifyVoiceRoomPresence(presence: VoiceRoomPresenceEvent): Promise<number>;
+  notifyUserProfileUpdated(profile: UserProfileUpdatedEvent): Promise<number>;
   getStats(): RealtimeStats;
   /** Stops accepting handshakes and closes every transport. Leaves the HTTP server open. Idempotent. */
   close(): Promise<void>;
@@ -360,6 +366,31 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
     return isIdentifier(keyId) && typeof epoch === 'number' && Number.isSafeInteger(epoch) && epoch >= 1
       ? { keyId, epoch }
       : 'malformed';
+  };
+
+  const VALID_PROFILE_AVATARS = new Set(['initials', 'smile', 'star', 'rocket', 'cat']);
+  const VALID_AVATAR_PATH = /^\/api\/users\/[A-Za-z0-9._:-]+\/avatar(?:\?v=[A-Za-z0-9_-]+)?$/;
+  const notifyVoiceRoomMessageEvent = async (
+    eventName: typeof SERVER_EVENTS.voiceRoomMessageNew | typeof SERVER_EVENTS.voiceRoomMessageEdited | typeof SERVER_EVENTS.voiceRoomMessageDeleted,
+    roomId: string,
+    messageId: string,
+    sequence: number,
+  ): Promise<number> => {
+    if (!isIdentifier(roomId) || !isIdentifier(messageId) || !Number.isSafeInteger(sequence) || sequence < 1) {
+      invalidArgument('voice room message');
+    }
+    const checkAccess = config.authorizer?.canAccessVoiceRoom?.bind(config.authorizer);
+    if (closing || !checkAccess) return 0;
+    const connections = [...registry.allConnections()];
+    let emitted = 0;
+    await forEachLimited(connections, 8, async (connection) => {
+      if (connection.closed || closing) return;
+      const result = await callAdapter(() => checkAccess(connection.actor, roomId), config.timing.adapterTimeoutMs);
+      if (!result.ok || result.value !== true || connection.closed || closing) return;
+      connection.socket.emit(eventName, { roomId, messageId, sequence });
+      emitted += 1;
+    });
+    return emitted;
   };
 
   const notifyKeysChanged = async (conversationId: string): Promise<number> => {
@@ -675,6 +706,102 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
     async notifyReactionsChanged(conversationId, messageId) {
       if (!isIdentifier(conversationId) || !isIdentifier(messageId)) invalidArgument('message identity');
       return notifyAuthorizedMetadata(conversationId, SERVER_EVENTS.reactionsChanged, { conversationId, messageId });
+    },
+    notifyVoiceRoomMessage(roomId, messageId, sequence) {
+      return notifyVoiceRoomMessageEvent(SERVER_EVENTS.voiceRoomMessageNew, roomId, messageId, sequence);
+    },
+    notifyVoiceRoomMessageEdited(roomId, messageId, sequence) {
+      return notifyVoiceRoomMessageEvent(SERVER_EVENTS.voiceRoomMessageEdited, roomId, messageId, sequence);
+    },
+    notifyVoiceRoomMessageDeleted(roomId, messageId, sequence) {
+      return notifyVoiceRoomMessageEvent(SERVER_EVENTS.voiceRoomMessageDeleted, roomId, messageId, sequence);
+    },
+    async notifyUserProfileUpdated(profile) {
+      if (
+        !isIdentifier(profile.userId) ||
+        !isDisplayName(profile.displayName) ||
+        !VALID_PROFILE_AVATARS.has(profile.avatar) ||
+        (profile.avatarUrl !== null && !VALID_AVATAR_PATH.test(profile.avatarUrl))
+      ) {
+        invalidArgument('user profile');
+      }
+      if (closing) return 0;
+      const nowMs = clock.nowMs();
+      const payload: UserProfileUpdatedEvent = {
+        userId: profile.userId,
+        displayName: profile.displayName,
+        avatar: profile.avatar,
+        avatarUrl: profile.avatarUrl,
+      };
+      const eligible: Connection[] = [];
+      const candidateIds = new Set<string>();
+      for (const connection of registry.allConnections()) {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= nowMs) continue;
+        if (connection.actor.userId !== profile.userId && registry.isBlockedPair(profile.userId, connection.actor.userId)) continue;
+        eligible.push(connection);
+        candidateIds.add(connection.actor.userId);
+      }
+      if (eligible.length === 0) return 0;
+      let allowedIds: ReadonlySet<string> = candidateIds;
+      const filterProfileViewers = config.authorizer?.filterProfileViewers?.bind(config.authorizer);
+      if (filterProfileViewers) {
+        const result = await callAdapter(() => filterProfileViewers(profile.userId, [...candidateIds]), timing.adapterTimeoutMs);
+        if (!result.ok || closing || !Array.isArray(result.value)) {
+          if (!result.ok) safeLog(logger, 'warn', 'realtime.profile_updated.unavailable', { outcome: result.reason });
+          return 0;
+        }
+        allowedIds = new Set(result.value.filter((id): id is string => typeof id === 'string'));
+      }
+      let emitted = 0;
+      for (const connection of eligible) {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= clock.nowMs()) continue;
+        if (connection.actor.userId !== profile.userId && registry.isBlockedPair(profile.userId, connection.actor.userId)) continue;
+        if (!allowedIds.has(connection.actor.userId)) continue;
+        connection.socket.emit(SERVER_EVENTS.userProfileUpdated, payload);
+        emitted += 1;
+      }
+      return emitted;
+    },
+    async notifyVoiceRoomDeleted(roomId) {
+      if (!isIdentifier(roomId)) invalidArgument('roomId');
+      if (closing || !config.authorizer?.canAccessVoiceRoom) return 0;
+      const nowMs = clock.nowMs();
+      let emitted = 0;
+      for (const connection of registry.allConnections()) {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= nowMs) continue;
+        connection.socket.emit(SERVER_EVENTS.voiceRoomDeleted, { roomId });
+        emitted += 1;
+      }
+      return emitted;
+    },
+    async notifyVoiceRoomPresence(presenceSnapshot) {
+      if (closing) return 0;
+      const canAccess = config.authorizer?.canAccessVoiceRoom?.bind(config.authorizer);
+      const stamp = presenceSnapshot.version ? { version: presenceSnapshot.version } : {};
+      const nowMs = clock.nowMs();
+      let emitted = 0;
+      for (const connection of registry.allConnections()) {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= nowMs) continue;
+        if (presenceSnapshot.status !== 'available') {
+          connection.socket.emit(SERVER_EVENTS.voiceRoomPresence, { status: 'unavailable', rooms: {}, ...stamp });
+          emitted += 1;
+          continue;
+        }
+        const viewerId = connection.actor.userId;
+        const rooms: Record<string, { readonly count: number; readonly participants: VoiceRoomPresenceEvent['rooms'][string]['participants'] }> = {};
+        for (const [roomId, entry] of Object.entries(presenceSnapshot.rooms)) {
+          if (!isIdentifier(roomId) || !canAccess) continue;
+          const access = await callAdapter(() => canAccess(connection.actor, roomId), timing.adapterTimeoutMs);
+          if (!access.ok || access.value !== true) continue;
+          const participants = entry.participants.filter((person) =>
+            !person.userId || person.userId === viewerId || !registry.isBlockedPair(viewerId, person.userId));
+          rooms[roomId] = { count: participants.length, participants };
+        }
+        if (closing || connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= clock.nowMs()) continue;
+        connection.socket.emit(SERVER_EVENTS.voiceRoomPresence, { status: 'available', rooms, ...stamp });
+        emitted += 1;
+      }
+      return emitted;
     },
     getStats() {
       let conversationRooms = 0;

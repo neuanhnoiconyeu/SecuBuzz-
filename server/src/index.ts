@@ -46,6 +46,8 @@ export type {
   SendAck,
   ServerEventName,
   TypingUpdateEvent,
+  VoiceRoomDeletedEvent,
+  VoiceRoomMessageHintEvent,
 } from './realtime/protocol.ts';
 export type { RateSetting } from './realtime/rateLimiter.ts';
 export { createConsoleLogger, silentLogger } from './realtime/logger.ts';

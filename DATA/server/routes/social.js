@@ -28,7 +28,7 @@ function createSocialRouters(service,middleware) {
     users.delete('/me/avatar',noQuery,(req,res)=>res.json(service.removeAvatar(req.auth,req.csrfProof,req.body)));
     users.get('/:id/avatar',(req,res)=>{
         const avatar=service.getAvatar(req.auth,req.params.id,req.query);
-        res.set({'Content-Type':avatar.mimeType,'Content-Length':String(avatar.byteSize),'Cache-Control':'private, max-age=300','X-Content-Type-Options':'nosniff'});
+        res.set({'Content-Type':avatar.mimeType,'Content-Length':String(avatar.byteSize),'Cache-Control':req.query.v!==undefined ? 'private, max-age=300' : 'private, no-store','X-Content-Type-Options':'nosniff'});
         const stream=fs.createReadStream(avatar.filePath);res.on('close',()=>stream.destroy());stream.on('error',()=>res.destroy());stream.pipe(res);
     });
     users.patch('/:id',noQuery,(req,res)=>sendError(res,'NOT_FOUND',404));

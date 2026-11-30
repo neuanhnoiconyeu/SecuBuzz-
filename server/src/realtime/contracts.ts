@@ -142,6 +142,10 @@ export interface RealtimeAuthorizer {
   currentKeyEpoch?(actor: RealtimeActor, conversationId: string): Promise<KeyEpochSummary | null | undefined>;
   /** Optional. The actor's stored presence preference, so "invisible" is honoured from the first event. */
   presencePreference?(actor: RealtimeActor): Promise<PresencePreference | null>;
+  /** Optional. Whether `actor` may currently access community Voice Room `roomId`. */
+  canAccessVoiceRoom?(actor: RealtimeActor, roomId: string): Promise<boolean>;
+  /** Optional. Filters candidate viewer user IDs that may receive public profile updates for `subjectUserId` (active and unblocked in either direction). */
+  filterProfileViewers?(subjectUserId: string, candidateViewerIds: readonly string[]): Promise<readonly string[]>;
 }
 
 /** Public facts about the current conversation key epoch. No keys, wraps or signatures. */

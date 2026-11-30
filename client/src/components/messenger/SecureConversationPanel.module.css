@@ -21,7 +21,8 @@
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .workspace .column { grid-column: 1; }
   .workspace.listOpen .column { display: none; }
-  .sidebarActions { padding: .65rem 1rem; }
+  .sidebarActions { padding: .45rem .85rem; gap: .3rem; }
+  .sidebarActions .notice { padding: 0; max-height: 5.5rem; overflow-y: auto; }
   .notice { padding: .4rem .8rem; max-height: 28vh; overflow-y: auto; }
   .empty { padding: 1rem; }
 }
