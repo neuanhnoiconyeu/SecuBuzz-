@@ -1,0 +1,11 @@
+# Railway configuration for the SecuBuzz competition deployment.
+# Config-as-code is supported for legacy services; the dashboard may override these values.
+# Always run exactly one replica: SQLite and in-process realtime are single-writer.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/healthz"
+healthcheckTimeout = 300
+restartPolicyType = "ALWAYS"
