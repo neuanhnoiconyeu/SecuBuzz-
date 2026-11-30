@@ -29,6 +29,7 @@ export interface DirectConversation {
   id: string; type: 'direct'; participants: { id: string; username: string; displayName: string; avatar: string; avatarUrl?: string | null }[];
   createdAt: string; updatedAt: string; interactionAllowed: boolean;
   themeId?: import('../../../../shared/conversationThemes').ConversationThemeId;
+  /** Nickname presentation owned by this authenticated viewer; never canonical identity. */
   nicknames?: Record<string, string>;
 }
 export interface DeviceIdentity {

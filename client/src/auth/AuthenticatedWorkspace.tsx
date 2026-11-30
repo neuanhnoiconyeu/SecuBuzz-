@@ -1,8 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ApiRealtimeConnection } from '@/components/messenger/ApiRealtimeConnection';
+import { VoiceMiniPanel } from '@/components/voice/VoiceMiniPanel';
+import { VoiceRoomAudio } from '@/components/voice/VoiceMedia';
 import { VoiceRoomsWorkspace } from '@/components/voice/VoiceRoomsWorkspace';
+import { usePersistentVoiceSession } from '@/voice/usePersistentVoiceSession';
+import { createVoiceRealtimeBus, type VoiceRealtimeBus } from '@/voice/voiceChatTypes';
 import { developmentCallingEnabled } from '@/dev/calling/developmentCalling';
 import { DevelopmentCallingTestView } from '@/dev/calling/DevelopmentCallingTestView';
 import { AuthLoading } from '@/components/auth/AuthShell';
@@ -26,19 +31,49 @@ function DemoWorkspace({ user }: { user: AuthUser }) {
     logoutError={auth.error?.message ?? null} />;
 }
 
+function VoiceSessionHost({ user, open, realtimeBus, miniPanelContainer, onClose, onReturn, onLogout, isLoggingOut, logoutError }: {
+  user: AuthUser;
+  open: boolean;
+  realtimeBus: VoiceRealtimeBus;
+  miniPanelContainer: HTMLDivElement | null;
+  onClose(): void;
+  onReturn(): void;
+  onLogout(): Promise<boolean>;
+  isLoggingOut: boolean;
+  logoutError: string | null;
+}) {
+  const session = usePersistentVoiceSession(user, { workspaceOpen: open, realtimeBus });
+  const handleReturnToRoom = (roomId: string) => {
+    session.setSelectedRoomId(roomId);
+    onReturn();
+  };
+  const miniPanel = !open ? <VoiceMiniPanel session={session} user={user} onReturnToRoom={handleReturnToRoom} /> : null;
+  return <>
+    {open && <ApiRealtimeConnection user={user} enableDirectCalls={false}><VoiceRoomsWorkspace user={user}
+      onClose={onClose} onLogout={onLogout}
+      isLoggingOut={isLoggingOut} logoutError={logoutError} session={session} /></ApiRealtimeConnection>}
+    {miniPanelContainer ? createPortal(miniPanel, miniPanelContainer) : miniPanel}
+    <VoiceRoomAudio controller={session.voice} />
+  </>;
+}
+
 function ApiWorkspace({ user }: { user: AuthUser }) {
   const auth = useAuth();
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceActivated, setVoiceActivated] = useState(false);
+  const [voiceDockEl, setVoiceDockEl] = useState<HTMLDivElement | null>(null);
+  const voiceRealtimeBus = useRef(createVoiceRealtimeBus()).current;
   // Community voice rooms have an independent activation gate. Direct calls do not enable them.
   const voiceRoomsEnabled = process.env.NEXT_PUBLIC_VOICE_ROOMS_ENABLED === 'true';
   if (developmentCallingEnabled()) return <DevelopmentCallingTestView user={user} />;
   // Keep the DATA session and drafts mounted while browsing the separate media workspace.
   // The legacy calling socket must not replace DATA's authenticated v2 messaging transport.
   return <>
-    <RealMessengerWorkspace active={!voiceOpen} {...(voiceRoomsEnabled ? { onOpenVoiceRooms: () => setVoiceOpen(true) } : {})} />
-    {voiceRoomsEnabled && voiceOpen && <ApiRealtimeConnection user={user} enableDirectCalls={false}><VoiceRoomsWorkspace user={user}
-      onClose={() => setVoiceOpen(false)} onLogout={auth.logout}
-      isLoggingOut={auth.pending === 'logout'} logoutError={auth.error?.message ?? null} /></ApiRealtimeConnection>}
+    <RealMessengerWorkspace active={!voiceOpen} voiceRealtimeBus={voiceRealtimeBus} voiceDockRef={setVoiceDockEl}
+      {...(voiceRoomsEnabled ? { onOpenVoiceRooms: () => { setVoiceActivated(true); setVoiceOpen(true); } } : {})} />
+    {voiceRoomsEnabled && voiceActivated && <VoiceSessionHost user={user} open={voiceOpen} realtimeBus={voiceRealtimeBus} miniPanelContainer={voiceDockEl}
+      onClose={() => setVoiceOpen(false)} onReturn={() => setVoiceOpen(true)}
+      onLogout={auth.logout} isLoggingOut={auth.pending === 'logout'} logoutError={auth.error?.message ?? null} />}
   </>;
 }
 

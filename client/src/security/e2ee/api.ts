@@ -71,8 +71,10 @@ export class E2eeApi {
     }
     return { ...c, participants, themeId: c.themeId as ConversationThemeId, nicknames } as unknown as DirectConversation;
   }
-  async updatePreferences(cid: string, patch: { themeId?: ConversationThemeId; nicknames?: Record<string, string | null> }): Promise<DirectConversation> {
-    const r = exact(await this.session.request(`/api/conversations/${part(cid)}/preferences`, { method: 'PATCH', body: patch }), ['conversation']);
+  async updatePreferences(cid: string, patch: { themeId?: ConversationThemeId; nicknames?: Record<string, string | null>; operationId?: string }): Promise<DirectConversation> {
+    const raw = object(await this.session.request(`/api/conversations/${part(cid)}/preferences`, { method: 'PATCH', body: patch }));
+    const r = exact(raw, Object.prototype.hasOwnProperty.call(raw, 'nicknameChangeCount') ? ['conversation', 'nicknameChangeCount'] : ['conversation']);
+    if (r.nicknameChangeCount !== undefined && (!Number.isInteger(r.nicknameChangeCount) || (r.nicknameChangeCount as number) < 0 || (r.nicknameChangeCount as number) > 2)) throw new E2eeError('invalid_proof');
     const result = this.conversationResponse(r.conversation);
     if (result.conversation.id !== cid) throw new E2eeError('invalid_proof');
     return result.version === 2 ? result.conversation : this.getConversation(cid);

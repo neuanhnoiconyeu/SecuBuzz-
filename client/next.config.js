@@ -1,6 +1,7 @@
 const { authProxyRewrites, socialProxyRewrites, messagingProxyRewrites, groupsProxyRewrites, realtimeProxyRewrites, aiProxyRewrites } = require('./authProxy.cjs');
 const { callingRewrites } = require('./dev/callingProxy.cjs');
 const developmentCallingRoutes = callingRewrites();
+const realtimeRoutes = realtimeProxyRewrites();
 const isolatedDist = process.env.CLIENT_TEST_DIST_DIR;
 if (isolatedDist && !/^\.next-e2ee-[a-z0-9-]+$/.test(isolatedDist)) throw new Error('Invalid isolated build directory.');
 
@@ -18,9 +19,10 @@ const nextConfig = {
   },
   compress: true,
   poweredByHeader: false,
-  ...(developmentCallingRoutes.length ? { skipTrailingSlashRedirect: true } : {}),
+  // Engine.IO uses /socket.io/ for polling and upgrades; proxy it without a 308.
+  ...(developmentCallingRoutes.length || realtimeRoutes.length ? { skipTrailingSlashRedirect: true } : {}),
   async rewrites() {
-    const dataRoutes = [...authProxyRewrites(), ...socialProxyRewrites(), ...messagingProxyRewrites(), ...groupsProxyRewrites(), ...realtimeProxyRewrites(), ...aiProxyRewrites()];
+    const dataRoutes = [...authProxyRewrites(), ...socialProxyRewrites(), ...messagingProxyRewrites(), ...groupsProxyRewrites(), ...realtimeRoutes, ...aiProxyRewrites()];
     if (!developmentCallingRoutes.length) return dataRoutes;
     // The explicitly enabled loopback harness owns only its exact overlapping routes.
     const callingPaths = new Set(developmentCallingRoutes.map(route => route.source));

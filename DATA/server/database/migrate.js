@@ -3,13 +3,38 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const Database = require('better-sqlite3');
 const migrationDirectory = path.join(__dirname, 'migrations');
+const manifests = require('./migration-manifests.json');
+
+const checksum = sql => createHash('sha256').update(sql.replace(/\r\n/g, '\n')).digest('hex');
+
+function loadPinnedMigrations(lineage) {
+    const names = lineage === 'main'
+        ? [...manifests.common, ...manifests.mainHistory, ...manifests.mainForward]
+        : lineage === 'fullstack'
+            ? [...manifests.common, ...manifests.fullstackHistory, ...manifests.fullstackForward]
+            : fail('UNKNOWN_MIGRATION_LINEAGE');
+    const pinnedNames = Object.keys(manifests.sha256).sort();
+    const diskNames = fs.readdirSync(migrationDirectory).filter(name => /^\d{4}-[a-z0-9-]+\.sql$/.test(name)).sort();
+    if (JSON.stringify(diskNames) !== JSON.stringify(pinnedNames)
+        || names.length !== 25 || new Set(names).size !== 25
+        || names.some((name, index) => Number(name.slice(0, 4)) !== index + 1 || !manifests.sha256[name])) {
+        fail('INVALID_MIGRATION_MANIFEST');
+    }
+    return names.map(name => {
+        const sql = fs.readFileSync(path.join(migrationDirectory, name), 'utf8');
+        const actual = checksum(sql);
+        if (actual !== manifests.sha256[name]) fail('MIGRATION_FILE_MISMATCH');
+        return { version: Number(name.slice(0, 4)), name, sql, checksum: actual };
+    });
+}
 
 function loadMigrations(directory = migrationDirectory) {
+    if (path.resolve(directory) === path.resolve(migrationDirectory)) return loadPinnedMigrations('main');
     return fs.readdirSync(directory).filter(name => /^\d{4}-[a-z0-9-]+\.sql$/.test(name))
         .sort().map(name => {
             const sql = fs.readFileSync(path.join(directory, name), 'utf8');
             return { version: Number(name.slice(0, 4)), name, sql,
-                checksum: createHash('sha256').update(sql.replace(/\r\n/g, '\n')).digest('hex') };
+                checksum: checksum(sql) };
         });
 }
 function fail(code) {
@@ -49,8 +74,13 @@ function validateLegacy(db, initialSql) {
 function migrate(db, options = {}) {
     if (db.inTransaction) fail('MIGRATION_REQUIRES_OWN_TRANSACTION');
     if (db.pragma('foreign_keys', { simple: true }) !== 1) fail('FOREIGN_KEYS_DISABLED');
-    const migrations = loadMigrations(options.directory);
-    if (!migrations.length || migrations.some((entry, i) => entry.version !== i + 1)) fail('INVALID_MIGRATION_ORDER');
+    const customMigrations = options.directory ? loadMigrations(options.directory) : null;
+    const histories = customMigrations ? null : {
+        main: loadPinnedMigrations('main'),
+        fullstack: loadPinnedMigrations('fullstack')
+    };
+    if (customMigrations && (!customMigrations.length
+        || customMigrations.some((entry, i) => entry.version !== i + 1))) fail('INVALID_MIGRATION_ORDER');
     let currentVersion = 0;
     const applied = [];
     // One writer lock and transaction for the whole batch, including legacy adoption.
@@ -58,7 +88,7 @@ function migrate(db, options = {}) {
         const trackingExists = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='SchemaMigrations'").get();
         if (!trackingExists) {
             const existing = db.prepare("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").all();
-            if (existing.length) validateLegacy(db, migrations[0].sql);
+            if (existing.length) validateLegacy(db, (customMigrations || histories.main)[0].sql);
             db.exec(`CREATE TABLE SchemaMigrations (
                 version INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, checksum TEXT NOT NULL,
                 applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -66,6 +96,19 @@ function migrate(db, options = {}) {
         }
         const history = db.prepare('SELECT * FROM SchemaMigrations ORDER BY version').all();
         if (trackingExists && !history.length) fail('MIGRATION_HISTORY_MISMATCH');
+        // The first divergent ledger row is authenticated by its pinned filename and
+        // checksum; a shared prefix or fresh database follows main's canonical order.
+        let migrations = customMigrations || histories.main;
+        if (histories && history.length >= 17) {
+            const row = history[16];
+            const main = histories.main[16];
+            const fullstack = histories.fullstack[16];
+            if (row.version === 17 && row.name === fullstack.name && row.checksum === fullstack.checksum) {
+                migrations = histories.fullstack;
+            } else if (row.version !== 17 || row.name !== main.name || row.checksum !== main.checksum) {
+                fail('MIGRATION_HISTORY_MISMATCH');
+            }
+        }
         for (let i = 0; i < history.length; i++) {
             const row = history[i];
             const expected = migrations[i];
@@ -91,4 +134,4 @@ function migrate(db, options = {}) {
     }).immediate();
     return { version: currentVersion, applied };
 }
-module.exports = { migrate, loadMigrations };
+module.exports = { migrate, loadMigrations, loadPinnedMigrations };

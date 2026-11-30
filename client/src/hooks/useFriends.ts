@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FriendsServiceError, type FriendsSnapshot, type UserSearchResult } from '@/friends/friendsModel';
+import { FriendsServiceError, type FriendUser, type FriendsSnapshot, type UserSearchResult } from '@/friends/friendsModel';
 import type { FriendsService } from '@/friends/friendsService';
 import { safeApiMessage } from '@/api/sessionApi';
 
@@ -22,7 +22,13 @@ export interface FriendsController {
   hasSearched: boolean;
   mode: FriendsService['mode'];
   setQuery(query: string): void;
-  refresh(): Promise<void>;
+  refresh(options?: { quiet?: boolean }): Promise<void>;
+  applyProfileUpdate?(profile: {
+    userId: string;
+    displayName: string;
+    avatar: FriendUser['avatar'];
+    avatarUrl: string | null;
+  }): void;
   perform(action: FriendAction): Promise<boolean>;
   searchHasMore?: boolean;
   searchLoadingMore?: boolean;
@@ -67,27 +73,31 @@ export function useFriends(service: FriendsService): FriendsController {
   const searchSequence = useRef(0);
   const mutationLock = useRef(false);
 
-  const load = useCallback(async (): Promise<boolean> => {
+  const staleRef = useRef(isStale);
+  staleRef.current = isStale;
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
     const request = ++loadSequence.current;
     const epoch = generation.current;
     const current = () => mounted.current && currentService.current === service &&
       epoch === generation.current && request === loadSequence.current;
-    if (mounted.current) { setIsLoading(true); setError(null); }
+    const showSpinner = !quiet || staleRef.current;
+    if (mounted.current && showSpinner) { setIsLoading(true); setError(null); }
     try {
       const next = await service.getSnapshot();
       if (!current()) return false;
       setSnapshot(next);
       setIsStale(false);
-      setSearchRevision((value) => value + 1);
+      setError(null);
+      if (!quiet) setSearchRevision((value) => value + 1);
       return true;
     } catch (failure) {
-      if (current()) {
+      if (current() && showSpinner) {
         setIsStale(true);
         setError(safeApiMessage(failure, 'Friends could not be refreshed. Try again before making changes.'));
       }
       return false;
     } finally {
-      if (current()) setIsLoading(false);
+      if (current() && showSpinner) setIsLoading(false);
     }
   }, [service]);
 
@@ -162,7 +172,32 @@ export function useFriends(service: FriendsService): FriendsController {
     return () => { controller.abort(); window.clearTimeout(timer); searchSequence.current += 1; };
   }, [isPending, query, searchRevision, service]);
 
-  const refresh = useCallback(async () => { await load(); }, [load]);
+  const refresh = useCallback(async (options?: { quiet?: boolean }) => { await load(Boolean(options?.quiet)); }, [load]);
+  const applyProfileUpdate = useCallback((profile: {
+    userId: string;
+    displayName: string;
+    avatar: FriendUser['avatar'];
+    avatarUrl: string | null;
+  }) => {
+    const patchUser = <T extends FriendUser>(entry: T): T => {
+      if (entry.id !== profile.userId) return entry;
+      const next: T = {
+        ...entry,
+        displayName: profile.displayName,
+        avatar: profile.avatar,
+      };
+      if (profile.avatarUrl) next.avatarUrl = profile.avatarUrl;
+      else delete next.avatarUrl;
+      return next;
+    };
+    setSnapshot((prev) => ({
+      friends: prev.friends.map(patchUser),
+      blockedUsers: prev.blockedUsers.map(patchUser),
+      incomingRequests: prev.incomingRequests.map((req) => ({ ...req, user: patchUser(req.user) })),
+      outgoingRequests: prev.outgoingRequests.map((req) => ({ ...req, user: patchUser(req.user) })),
+    }));
+    setSearchResults((prev) => prev.map(patchUser));
+  }, []);
   const loadMoreSearch = useCallback(async () => {
     if (!service.searchPage || !nextCursor || moreLock.current || isPending || searchLoading) return;
     moreLock.current = true; setSearchLoadingMore(true); setSearchError(null);
@@ -218,6 +253,6 @@ export function useFriends(service: FriendsService): FriendsController {
   }, [isLoading, isStale, load, service]);
 
   return { snapshot, isLoading, isStale, error, notice, isPending, query, searchResults,
-    searchLoading, searchError, hasSearched, mode: service.mode, setQuery, refresh, perform,
+    searchLoading, searchError, hasSearched, mode: service.mode, setQuery, refresh, applyProfileUpdate, perform,
     searchHasMore: Boolean(nextCursor), searchLoadingMore, loadMoreSearch };
 }

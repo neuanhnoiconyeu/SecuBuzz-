@@ -15,7 +15,7 @@ function roomName(body,creating) {
 }
 function createVoiceRooms({db,auth,limiter=createSqliteRateLimiter(db)}) {
     let cleanup=null;
-    const one=db.prepare('SELECT r.*,u.display_name AS owner_name FROM VoiceRooms r LEFT JOIN Users u ON u.user_id=r.owner_id WHERE room_id=?');
+    const one=db.prepare("SELECT r.*,coalesce(nullif(trim(p.display_name),''),nullif(trim(u.display_name),''),u.username) AS owner_name FROM VoiceRooms r LEFT JOIN Users u ON u.user_id=r.owner_id LEFT JOIN UserProfiles p ON p.user_id=r.owner_id WHERE room_id=?");
     const project=r=>({id:r.room_id,name:!r.owner_id&&DEFAULT_ROOM_NAMES[r.room_id]?DEFAULT_ROOM_NAMES[r.room_id]:r.name,description:r.owner_id?'Shared with all signed-in users.':'A shared SecuBuzz voice room.',
         ownerId:r.owner_id,ownerName:r.owner_name??null,createdAt:r.created_at});
     function active(context) {
@@ -40,8 +40,9 @@ function createVoiceRooms({db,auth,limiter=createSqliteRateLimiter(db)}) {
         setCleanup(fn){cleanup=fn;},
         // Catalog rooms are community rooms, not direct-conversation grants.
         authorize(context,id){active(context);const row=get(id);return row.deleted_at?null:{id:row.room_id};},
+        ids(){return db.prepare('SELECT room_id FROM VoiceRooms WHERE deleted_at IS NULL ORDER BY created_at,room_id').all().map(r=>r.room_id);},
         deleted(){return db.prepare('SELECT room_id AS id,deleted_at AS deletedAt FROM VoiceRooms WHERE deleted_at IS NOT NULL').all();},
-        list(context){active(context);return {items:db.prepare("SELECT r.*,u.display_name AS owner_name FROM VoiceRooms r LEFT JOIN Users u ON u.user_id=r.owner_id WHERE deleted_at IS NULL ORDER BY owner_id IS NOT NULL,CASE room_id WHEN 'lounge' THEN 0 WHEN 'study-room' THEN 1 WHEN 'dev-corner' THEN 2 ELSE 3 END,created_at,room_id").all().map(project)};},
+        list(context){active(context);return {items:db.prepare("SELECT r.*,coalesce(nullif(trim(p.display_name),''),nullif(trim(u.display_name),''),u.username) AS owner_name FROM VoiceRooms r LEFT JOIN Users u ON u.user_id=r.owner_id LEFT JOIN UserProfiles p ON p.user_id=r.owner_id WHERE deleted_at IS NULL ORDER BY owner_id IS NOT NULL,CASE room_id WHEN 'lounge' THEN 0 WHEN 'study-room' THEN 1 WHEN 'dev-corner' THEN 2 ELSE 3 END,created_at,room_id").all().map(project)};},
         rate(context,writing){const r=limiter.consume([{key:`voice:${writing?'write':'read'}:${context.userId}`,limit:writing?20:120,windowMs:60000}],auth.now());if(!r.allowed){const e=new AuthError('RATE_LIMITED',429);e.retryAfterSeconds=r.retryAfterSeconds;throw e;}},
         create(context,proof,body){const name=roomName(body,true),id='room-'+body.requestId;return write(context,proof,()=>{
             const previous=one.get(id);

@@ -43,7 +43,7 @@ test('profile saves update navigation and own-message labels while contact ident
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   const history = within(screen.getByRole('log'));
   expect(await history.findByText('Message before profile edit')).toBeInTheDocument();
-  expect(history.getByText('Demo Explorer (You)')).toBeInTheDocument();
+  expect(history.getByText('Demo Explorer')).toBeInTheDocument();
 
   const opener = await screen.findByRole('button', { name: /Open profile for Demo Explorer/ });
   opener.focus();
@@ -64,8 +64,8 @@ test('profile saves update navigation and own-message labels while contact ident
   expect(screen.getByRole('button', { name: /Open profile for Nova 🦉; Busy local preference/ })).toBe(opener);
   fireEvent.click(dialog.getByRole('button', { name: 'Close profile' }));
   expect(opener).toHaveFocus();
-  expect(history.getByText('Nova 🦉 (You)')).toBeInTheDocument();
-  expect(history.queryByText('Demo Explorer (You)')).not.toBeInTheDocument();
+  expect(history.getByText('Nova 🦉')).toBeInTheDocument();
+  expect(history.queryByText('Demo Explorer')).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Chat with SecureBot' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Ava Morgan, Direct/ })).toBeInTheDocument();
 

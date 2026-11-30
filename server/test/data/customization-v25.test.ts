@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { mkdtemp, readdir, rmdir, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -114,7 +115,7 @@ test('profile avatar upload, replacement, removal, validation, and authorization
   assert.equal(afterRemove.status, 404);
 });
 
-test('conversation nicknames and themes persist, synchronize across both accounts, keep security identities unchanged, and enforce authorization', async () => {
+test('conversation nicknames and themes are shared across accounts, keep security identities unchanged, and enforce authorization', async () => {
   const { alice, bob, conversationId } = await stack.pair('v25-pref-a', 'v25-pref-b');
   const outsider = await stack.person('v25-pref-outsider');
 
@@ -128,6 +129,7 @@ test('conversation nicknames and themes persist, synchronize across both account
   const updated = await alice.browser.mutate('PATCH', conversationV2(`/api/conversations/${conversationId}/preferences`), {
     themeId: 'ocean',
     nicknames: { [bob.id]: 'Bobby', [alice.id]: 'Ali' },
+    operationId: randomUUID(),
   });
   assert.equal(updated.status, 200);
   assert.equal(updated.body.conversation.themeId, 'ocean');
@@ -135,7 +137,7 @@ test('conversation nicknames and themes persist, synchronize across both account
   // Canonical identities remain unchanged
   assert.equal(updated.body.conversation.participants.find((p: { id: string }) => p.id === bob.id).username, bob.username);
 
-  // Multi-account synchronization: Bob sees the updated theme & nicknames on detail & list
+  // Both authenticated members see the same shared values.
   const bobDetail = await bob.browser.request(conversationV2(`/api/conversations/${conversationId}`));
   assert.equal(bobDetail.status, 200);
   assert.equal(bobDetail.body.conversation.themeId, 'ocean');
@@ -147,7 +149,7 @@ test('conversation nicknames and themes persist, synchronize across both account
 
   // Validation: rejects invalid themeId and non-participant targetId
   assert.equal((await alice.browser.mutate('PATCH', conversationV2(`/api/conversations/${conversationId}/preferences`), { themeId: 'neon' })).status, 400);
-  assert.equal((await alice.browser.mutate('PATCH', conversationV2(`/api/conversations/${conversationId}/preferences`), { nicknames: { [outsider.id]: 'Intruder' } })).status, 400);
+  assert.equal((await alice.browser.mutate('PATCH', conversationV2(`/api/conversations/${conversationId}/preferences`), { nicknames: { [outsider.id]: 'Intruder' }, operationId: randomUUID() })).status, 400);
 
   // Outsider is denied
   assert.equal((await outsider.browser.mutate('PATCH', conversationV2(`/api/conversations/${conversationId}/preferences`), { themeId: 'sunset' })).status, 404);
@@ -166,8 +168,11 @@ test('conversation nicknames and themes persist, synchronize across both account
   const restored = await bob.browser.mutate('PATCH', conversationV2(`/api/conversations/${conversationId}/preferences`), {
     themeId: 'default',
     nicknames: { [bob.id]: null },
+    operationId: randomUUID(),
   });
   assert.equal(restored.status, 200);
   assert.equal(restored.body.conversation.themeId, 'default');
   assert.deepEqual(restored.body.conversation.nicknames, { [alice.id]: 'Ali' });
+  const alicePreserved = await alice.browser.request(conversationV2(`/api/conversations/${conversationId}`));
+  assert.deepEqual(alicePreserved.body.conversation.nicknames, { [alice.id]: 'Ali' });
 });

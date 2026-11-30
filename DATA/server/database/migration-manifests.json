@@ -1,0 +1,82 @@
+{
+  "common": [
+    "0001-legacy.sql",
+    "0002-foundation.sql",
+    "0003-authentication.sql",
+    "0004-profiles-friends.sql",
+    "0005-conversation-provenance.sql",
+    "0006-encrypted-message-lifecycle.sql",
+    "0007-recipient-keys.sql",
+    "0008-authenticated-message-pins.sql",
+    "0009-authenticated-message-reactions.sql",
+    "0010-encrypted-attachments.sql",
+    "0011-encrypted-message-revisions.sql",
+    "0012-groups.sql",
+    "0013-attachment-lifecycle.sql",
+    "0014-voice-rooms.sql",
+    "0015-conversation-customization.sql",
+    "0016-customization-retention.sql"
+  ],
+  "mainHistory": [
+    "0017-group-key-epochs.sql",
+    "0018-ai-usage.sql",
+    "0019-password-reset.sql",
+    "0020-ai-input-tpm.sql"
+  ],
+  "fullstackHistory": [
+    "0017-voice-room-chat.sql",
+    "0018-voice-room-chat-media.sql",
+    "0019-voice-room-chat-lifecycle.sql",
+    "0020-viewer-conversation-nicknames.sql",
+    "0021-shared-conversation-nicknames.sql"
+  ],
+  "mainForward": [
+    "0021-voice-room-chat.sql",
+    "0022-voice-room-chat-media.sql",
+    "0023-voice-room-chat-lifecycle.sql",
+    "0024-viewer-conversation-nicknames.sql",
+    "0025-shared-conversation-nicknames.sql"
+  ],
+  "fullstackForward": [
+    "0022-group-key-epochs.sql",
+    "0023-ai-usage.sql",
+    "0024-password-reset.sql",
+    "0025-ai-input-tpm.sql"
+  ],
+  "sha256": {
+    "0001-legacy.sql": "7ac0d3b5695135a3f8b2a2bc747e707b211899ee6651aff63d0aeb4ea49a006f",
+    "0002-foundation.sql": "8f2e3b0bbdd09e59e85ab5c395518b816b9590804b42fcb0c84ef26a893c55c4",
+    "0003-authentication.sql": "ad5b31788a95ea296a7ba908f647fbc9bc8ae91d9035a31503681a3f5199634f",
+    "0004-profiles-friends.sql": "cc3e1700a5ec4b83e9fd4a72a61a6ad647108d08a0e4c816cbcdcc9f99f7bd89",
+    "0005-conversation-provenance.sql": "e6129fab323e2f0576f3b30b2da3225ab0efedb4cc02c37307ea949ea81c1e0c",
+    "0006-encrypted-message-lifecycle.sql": "68b73b2d80569ddb24d8e68b51de919f61fa167b93032e76012ed9af96712ef9",
+    "0007-recipient-keys.sql": "6a73d3a1533a40f09546fff27639ec654363837f4e6fcb6bd23a7aef5eff06c2",
+    "0008-authenticated-message-pins.sql": "58b093824c5393f34e82daeba44bbfc706c9c1d62b62d3dc472255a7c2c4366e",
+    "0009-authenticated-message-reactions.sql": "7ccfffbaea5ad55e832c296246f82814006fd53270e0ebd058003706eb2f27b1",
+    "0010-encrypted-attachments.sql": "0add82f72b6bdb6651b4cef8ce45607be02aaa12fd24f1c2cff907d2610a50ba",
+    "0011-encrypted-message-revisions.sql": "1e148a01ce4204fd78f7bb7554fedc79c805a80c40df50b6c3d1f4cecbcd982f",
+    "0012-groups.sql": "114b86a02899aad730e450f5a423d54f01098c051d397a9dc0e77b1125ac3c9e",
+    "0013-attachment-lifecycle.sql": "b9adb4cdc35ab3a3b1875c60431a1de8743f5de2e59bcb0c777e32713e5771d6",
+    "0014-voice-rooms.sql": "ae4f3998fb23b8fbec47965c54c1ffb881d7af6e97dca119d113cdf5fa2e5d50",
+    "0015-conversation-customization.sql": "6a132cff0ce19ee83be87c6f26b8dac3277c25fa95e654f04671cd53200d9748",
+    "0016-customization-retention.sql": "41e6d2f180715d8f9a6cf5eea71f05edd87a630f32866729585f2ea871ecd5fe",
+    "0017-group-key-epochs.sql": "8a3c5b100d08ea498d464901b6da22fc51b4a2c39ef8f7da9e9928bb9d5dae06",
+    "0017-voice-room-chat.sql": "c0c9e4820e42cf82021d454c1c695a2a5b6428f591d97fa898b63acebc30f43d",
+    "0018-ai-usage.sql": "78897bc25d717a8e8b89fbef90e6d1d9fb74991637aae225817d41f2529d2592",
+    "0018-voice-room-chat-media.sql": "96b8167cd2427001b92f4f8e5522653225ab7f8f33b51604f9443f3b7c4f6845",
+    "0019-password-reset.sql": "af6979932adb5b330155d369655fee5f51853d1fad144b8576447841b804d78a",
+    "0019-voice-room-chat-lifecycle.sql": "82b9b82abdd53e948f5647d82582dfb81173044c59d8bca799195cb59f0c2eaa",
+    "0020-ai-input-tpm.sql": "0c53c725ddc77f26e434bb4285c5d4569a3ced8b1c6f1c960dc4fcf44684f664",
+    "0020-viewer-conversation-nicknames.sql": "b87225e40a97c2f6c79c8805307a0899dddcd7121b6fb5badf5e43067648a218",
+    "0021-shared-conversation-nicknames.sql": "54b34b820c594265cf592ca89e8f2af570d6d210fc2995825511dd012b9225da",
+    "0021-voice-room-chat.sql": "c0c9e4820e42cf82021d454c1c695a2a5b6428f591d97fa898b63acebc30f43d",
+    "0022-group-key-epochs.sql": "8a3c5b100d08ea498d464901b6da22fc51b4a2c39ef8f7da9e9928bb9d5dae06",
+    "0022-voice-room-chat-media.sql": "96b8167cd2427001b92f4f8e5522653225ab7f8f33b51604f9443f3b7c4f6845",
+    "0023-ai-usage.sql": "78897bc25d717a8e8b89fbef90e6d1d9fb74991637aae225817d41f2529d2592",
+    "0023-voice-room-chat-lifecycle.sql": "82b9b82abdd53e948f5647d82582dfb81173044c59d8bca799195cb59f0c2eaa",
+    "0024-password-reset.sql": "af6979932adb5b330155d369655fee5f51853d1fad144b8576447841b804d78a",
+    "0024-viewer-conversation-nicknames.sql": "b87225e40a97c2f6c79c8805307a0899dddcd7121b6fb5badf5e43067648a218",
+    "0025-ai-input-tpm.sql": "0c53c725ddc77f26e434bb4285c5d4569a3ced8b1c6f1c960dc4fcf44684f664",
+    "0025-shared-conversation-nicknames.sql": "54b34b820c594265cf592ca89e8f2af570d6d210fc2995825511dd012b9225da"
+  }
+}

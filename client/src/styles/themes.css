@@ -327,7 +327,8 @@
 .composer-dock .composer-quick-emoji.ui-button { width: 2.75rem; min-width: 2.75rem; height: 2.75rem; min-height: 2.75rem; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; font-size: 1.35rem; line-height: 1; }
 .composer-dock .composer-quick-emoji.ui-button:hover:not(:disabled) { background: var(--color-brand-soft); }
 .profile-avatar-upload { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-bottom: .75rem; }
-.profile-avatar-upload > .ui-field-message { flex-basis: 100%; margin: 0; }
+.profile-avatar-upload > .ui-field-message, .profile-avatar-upload > .profile-field-error { flex-basis: 100%; margin: 0; }
+.profile-summary-photo-action { margin-top: .45rem; }
 .conversation-settings-panel { width: min(22rem, calc(100vw - 1rem)); max-height: min(32rem, calc(100dvh - 6rem)); overflow-y: auto; }
 .conversation-settings-heading { margin: .65rem 0 .4rem; font-size: .75rem; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: .04em; }
 .conversation-settings-error { margin: .4rem 0; color: var(--color-error); font-size: .78rem; }

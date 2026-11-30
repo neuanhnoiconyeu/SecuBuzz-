@@ -28,8 +28,8 @@ const GROUP_SNAPSHOT_TABLES = ['Conversations', 'ConversationMembers', 'GroupExt
 const MESSAGING_SNAPSHOT_TABLES = ['ConversationPinVersions','MessagePins','MessagePinOperations','MessageReactionVersions',
     'MessageReactionActors','MessageReactionOperations','EncryptedAttachmentBatches','MessageEditRevisions'];
 const GROUP_E2EE_SNAPSHOT_TABLES = ['GroupDeviceKeys', 'GroupKeyWraps', 'GroupMessageProofs'];
-const CUSTOMIZATION_SNAPSHOT_TABLES = ['ConversationNicknames','ConversationThemes','UserProfileAvatars'];
-const P21_TABLES = [...GROUP_SNAPSHOT_TABLES,...MESSAGING_SNAPSHOT_TABLES,'VoiceRooms',...CUSTOMIZATION_SNAPSHOT_TABLES,...GROUP_E2EE_SNAPSHOT_TABLES,
+const CUSTOMIZATION_SNAPSHOT_TABLES = ['ConversationNicknames','ViewerConversationNicknames','SharedConversationNicknames','ConversationNicknameEvents','ConversationNicknameOperations','ConversationThemes','UserProfileAvatars'];
+const P21_TABLES = [...GROUP_SNAPSHOT_TABLES,...MESSAGING_SNAPSHOT_TABLES,'VoiceRooms','VoiceRoomMessages','VoiceRoomAttachments',...CUSTOMIZATION_SNAPSHOT_TABLES,...GROUP_E2EE_SNAPSHOT_TABLES,
     'AiUsageEvents','AiUsageLeases','AiConsentNonces','AiQuotaClock','AiQuotaInvariantFailures','AiTokenPreflights','PasswordResetTokens'];
 const TABLES_0012 = ['GroupExtensions', 'GroupMembershipIntervals', 'ConversationInvitations', 'GroupReadPositions', 'GroupCreationKeys'];
 // The headers app.js sets on every response (NFR-08), transcribed independently of the helper.
@@ -75,9 +75,22 @@ test('snapshot detects customization changes and returns to the original state a
             VALUES(?,?,?,?,?)`).run(actors.owner.id,'snapshot-avatar.png','image/png',8,'a'.repeat(64));
         repositories.conversations.setTheme(conversationId,'ocean',actors.owner.id,'2026-01-01T00:00:00.000Z');
         repositories.conversations.setNickname(conversationId,actors.member.id,'Member',actors.owner.id,'2026-01-01T00:00:00.000Z');
-        assert.deepEqual(changedTables(before,snapshot(db)),CUSTOMIZATION_SNAPSHOT_TABLES);
+        assert.deepEqual(changedTables(before,snapshot(db)),['SharedConversationNicknames','ConversationThemes','UserProfileAvatars']);
         throw new Error('rollback snapshot fixture');
     })(),/rollback snapshot fixture/);
+    assert.deepEqual(snapshot(db),before);
+});
+
+test('snapshot detects VoiceRoomMessages changes and returns to the original state after rollback', t => {
+    const f = groupFixture(t);
+    const { db, actors } = f;
+    const before = snapshot(db);
+    assert.throws(() => db.transaction(() => {
+        db.prepare(`INSERT INTO VoiceRoomMessages(message_id,room_id,sender_id,request_id,body,created_at)
+            VALUES(?,?,?,?,?,?)`).run('snapshot-vmsg-1','lounge',actors.owner.id,'11111111-1111-4111-8111-111111111111','Snapshot test','2026-01-01T00:00:00.000Z');
+        assert.deepEqual(changedTables(before,snapshot(db)),['VoiceRoomMessages']);
+        throw new Error('rollback voice room message fixture');
+    })(),/rollback voice room message fixture/);
     assert.deepEqual(snapshot(db),before);
 });
 

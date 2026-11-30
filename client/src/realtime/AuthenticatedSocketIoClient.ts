@@ -10,7 +10,8 @@ import type {RealtimeEvent,RealtimeConnectionStatus} from './realtimeModel';
 import { BUZZ_SEND_EVENT, BUZZ_RECEIVED_EVENT, type BuzzEvent } from '../../../shared/buzz';
 import { buzzEvent } from './authenticatedProtocol';
 import { errorAck, incomingEnvelope, incomingGroupEnvelope, keysChanged, messageDeleted, pinsChanged, persistenceAck, presenceUpdate, receipt, SocketFailure, typingUpdate,
-  type KeysChanged, type PresenceUpdate, type Receipt, type TypingUpdate } from './authenticatedProtocol';
+  userProfileUpdated, voiceRoomDeletedHint, voiceRoomMessageHint, voiceRoomPresenceHint,
+  type KeysChanged, type PresenceUpdate, type Receipt, type TypingUpdate, type UserProfileUpdated, type VoiceRoomDeletedHint, type VoiceRoomMessageHint, type VoiceRoomPresenceHint } from './authenticatedProtocol';
 import { parseGroupEnvelope, type GroupMessageEnvelope } from '@/groups/groupCrypto';
 
 export type LiveConnection = 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'auth_failed';
@@ -34,6 +35,14 @@ export interface LiveHandlers {
   pins?(event: { conversationId: string }): void;
   reactions?(event: { conversationId: string; messageId: string }): void;
 }
+export type VoiceRoomSocketEvent =
+  | { type: 'message-new'; roomId: string; messageId: string; sequence: number }
+  | { type: 'message-edited'; roomId: string; messageId: string; sequence: number }
+  | { type: 'message-deleted'; roomId: string; messageId: string; sequence: number }
+  | { type: 'room-deleted'; roomId: string }
+  | ({ type: 'presence-updated' } & VoiceRoomPresenceHint)
+  | ({ type: 'profile-updated' } & UserProfileUpdated)
+  | { type: 'reconnected' };
 type Factory = (url: string, options: AuthenticatedSocketOptions) => SocketPort;
 const defaultFactory: Factory = (url, options) => io(url, options) as unknown as SocketPort;
 const ACK_TIMEOUT = 10_000;
@@ -45,9 +54,17 @@ export class AuthenticatedSocketIoClient {
   readonly mode='realtime' as const;
   get actorId(){return this.api.actor.id;}
   private readonly callListeners=new Set<(event:'state'|'cleared',value:unknown)=>void>();
+  private readonly voiceRoomListeners=new Set<(event:VoiceRoomSocketEvent)=>void>();
+  private readonly profileListeners=new Set<(event:UserProfileUpdated)=>void>();
   private readonly statusListeners=new Set<(event:RealtimeEvent)=>void>();
   getStatus=():RealtimeConnectionStatus=>this.state==='offline'?'disconnected':this.state==='auth_failed'?'error':this.state;
   subscribe=(listener:(event:RealtimeEvent)=>void)=>{if(this.disposed)return()=>{};this.statusListeners.add(listener);return()=>{this.statusListeners.delete(listener);};};
+  readonly voiceRooms={
+    subscribe:(listener:(event:VoiceRoomSocketEvent)=>void)=>{if(this.disposed)return()=>{};this.voiceRoomListeners.add(listener);return()=>{this.voiceRoomListeners.delete(listener);};},
+  };
+  readonly profiles={
+    subscribe:(listener:(event:UserProfileUpdated)=>void)=>{if(this.disposed)return()=>{};this.profileListeners.add(listener);return()=>{this.profileListeners.delete(listener);};},
+  };
   readonly calls:CallSignalingPort={
     getConnectionId:()=>this.connected?this.socket?.id??null:null,
     request:(event,body)=>{
@@ -156,7 +173,8 @@ export class AuthenticatedSocketIoClient {
         socket.on(event, guarded); this.bindings.push([event, guarded]);
       };
       bind('connect', () => { if (this.deadline) clearTimeout(this.deadline); this.deadline = undefined;
-        this.attempts = 0; this.unauthorizedRetry = false; this.setState('connected'); this.subscribePresence(); });
+        this.attempts = 0; this.unauthorizedRetry = false; this.setState('connected'); this.subscribePresence();
+        for (const listener of this.voiceRoomListeners) { try { listener({ type: 'reconnected' }); } catch { /* Isolate consumers. */ } } });
       bind('disconnect', () => { this.clearSocket(); this.schedule(); });
       bind('connect_error', e => {
         const code = e && typeof e === 'object' && 'data' in e && e.data && typeof e.data === 'object' && 'code' in e.data ? e.data.code : undefined;
@@ -200,6 +218,25 @@ export class AuthenticatedSocketIoClient {
       validated('message:edited',messageDeleted,e=>{if(this.allowed(e.conversationId))this.handlers.edited?.(e);});
       validated('conversation:pins-changed', pinsChanged, e => { if (this.allowed(e.conversationId)) this.handlers.pins?.(e); });
       validated('message:reactions-changed', messageDeleted, e => { if (this.allowed(e.conversationId)) this.handlers.reactions?.(e); });
+      validated('voice-room:message-new', voiceRoomMessageHint, (e: VoiceRoomMessageHint) => {
+        for (const listener of this.voiceRoomListeners) { try { listener({ type: 'message-new', ...e }); } catch { /* Isolate consumers. */ } }
+      });
+      validated('voice-room:message-edited', voiceRoomMessageHint, (e: VoiceRoomMessageHint) => {
+        for (const listener of this.voiceRoomListeners) { try { listener({ type: 'message-edited', ...e }); } catch { /* Isolate consumers. */ } }
+      });
+      validated('voice-room:message-deleted', voiceRoomMessageHint, (e: VoiceRoomMessageHint) => {
+        for (const listener of this.voiceRoomListeners) { try { listener({ type: 'message-deleted', ...e }); } catch { /* Isolate consumers. */ } }
+      });
+      validated('voice-room:deleted', voiceRoomDeletedHint, (e: VoiceRoomDeletedHint) => {
+        for (const listener of this.voiceRoomListeners) { try { listener({ type: 'room-deleted', ...e }); } catch { /* Isolate consumers. */ } }
+      });
+      validated('voice-room:presence', voiceRoomPresenceHint, (e: VoiceRoomPresenceHint) => {
+        for (const listener of this.voiceRoomListeners) { try { listener({ type: 'presence-updated', ...e }); } catch { /* Isolate consumers. */ } }
+      });
+      validated('user:profile-updated', userProfileUpdated, (e: UserProfileUpdated) => {
+        for (const listener of this.profileListeners) { try { listener(e); } catch { /* Isolate consumers. */ } }
+        for (const listener of this.voiceRoomListeners) { try { listener({ type: 'profile-updated', ...e }); } catch { /* Isolate consumers. */ } }
+      });
       validated('typing:update', typingUpdate, e => { if (e.userId !== this.api.actor.id && this.allowed(e.conversationId, e.userId)) this.handlers.typing(e); });
       validated(BUZZ_RECEIVED_EVENT, buzzEvent, e => {
         if (e.userId === this.api.actor.id || !this.allowed(e.conversationId, e.userId) || this.buzzSeen.has(e.id) || Math.abs(Date.now() - Date.parse(e.timestamp)) > 30_000) return;
@@ -283,6 +320,6 @@ export class AuthenticatedSocketIoClient {
     this.disposed = true; this.generation++; if (this.timer) clearTimeout(this.timer); this.clearSocket();
     this.scopes.clear(); this.groupScopes.clear(); this.peers.clear();
     this.buzzSeen.clear();
-    this.callListeners.clear();this.statusListeners.clear();
+    this.callListeners.clear();this.voiceRoomListeners.clear();this.profileListeners.clear();this.statusListeners.clear();
   }
 }

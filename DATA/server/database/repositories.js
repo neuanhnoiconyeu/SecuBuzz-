@@ -164,7 +164,7 @@ function createRepositories(db) {
             nicknamesFor(conversationIds) {
                 if (!conversationIds.length) return new Map();
                 const placeholders = conversationIds.map(() => '?').join(',');
-                const rows = all(`SELECT conversation_id, target_user_id, nickname FROM ConversationNicknames WHERE conversation_id IN (${placeholders})`, ...conversationIds);
+                const rows = all(`SELECT conversation_id, target_user_id, nickname FROM SharedConversationNicknames WHERE conversation_id IN (${placeholders})`, ...conversationIds);
                 const map = new Map();
                 for (const row of rows) {
                     if (!map.has(row.conversation_id)) map.set(row.conversation_id, {});
@@ -179,10 +179,13 @@ function createRepositories(db) {
                     conversationId, themeId, actor, at);
             },
             setNickname(conversationId, targetUserId, nickname, actor, at) {
-                if (nickname === null) run('DELETE FROM ConversationNicknames WHERE conversation_id=? AND target_user_id=?', conversationId, targetUserId);
-                else run(`INSERT INTO ConversationNicknames(conversation_id,target_user_id,nickname,updated_by,updated_at) VALUES(?,?,?,?,?)
+                const old=get('SELECT nickname FROM SharedConversationNicknames WHERE conversation_id=? AND target_user_id=?',conversationId,targetUserId)?.nickname ?? null;
+                if(old===nickname)return false;
+                if (nickname === null) run('DELETE FROM SharedConversationNicknames WHERE conversation_id=? AND target_user_id=?', conversationId, targetUserId);
+                else run(`INSERT INTO SharedConversationNicknames(conversation_id,target_user_id,nickname,updated_by,updated_at) VALUES(?,?,?,?,?)
                     ON CONFLICT(conversation_id,target_user_id) DO UPDATE SET nickname=excluded.nickname,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,
                     conversationId, targetUserId, nickname, actor, at);
+                return true;
             }
         },
         members: {

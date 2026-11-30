@@ -30,8 +30,10 @@ import { ReplyPreview } from './ReplyPreview';
 import {MAX_MESSAGE_EDITS} from '../../../../shared/messageRevisions';
 import { ForwardDialog } from './ForwardDialog';
 import { AttachmentDownloadLink } from './AttachmentDownloadLink';
-import { conversationName, mergePinnedRows, presentConnection, presentConversations, presentMessages, presentSendState } from './authenticatedChatPresentation';
+import { conversationName, mergePinnedRows, mergeSharedNicknameTimeline, presentConnection, presentConversations, presentMessages, presentSendState } from './authenticatedChatPresentation';
 import { getConversationTheme, type ConversationThemeId } from '../../../../shared/conversationThemes';
+import { notifyViewerNicknamesChanged } from '@/voice/viewerVoiceNames';
+import { useSharedNicknameEvents } from './useSharedNicknameEvents';
 import styles from './SecureConversationPanel.module.css';
 
 const emptyLive: SecureLiveState = { connection: 'offline', conversations: [], rows: {}, cursors: {}, unread: {}, typing: {}, presence: {}, receipts: {}, keyVersions: {}, errors: {}, synchronized: 0 };
@@ -78,6 +80,8 @@ export function SecureConversationPanel({ session, live, active = true, selected
   const reactions=live?.reactions??(localReactions?.session===session?localReactions.store:undefined);
   const reactionState=useSyncExternalStore(reactions?.subscribe??noSubscription,reactions?.getSnapshot??emptyReactionSnapshot,emptyReactionSnapshot);
   const actorId = session.api.session.actor.id;
+  const nicknameEvents = useSharedNicknameEvents(session.api.session, selectedId,
+    selected?.participants.map(participant => participant.id).sort().join('|') ?? '');
   const sendBuzz = useCallback((cid: string) => live!.buzz(cid), [live]);
   const localBuzz = useConversationBuzz(buzzController ? undefined : liveState.buzz, active, !buzzController && live ? sendBuzz : undefined);
   const buzz = buzzController ?? localBuzz;
@@ -127,15 +131,23 @@ export function SecureConversationPanel({ session, live, active = true, selected
   const [forwardBusy, setForwardBusy] = useState(false);
   const [prefSaving, setPrefSaving] = useState(false);
   const [prefError, setPrefError] = useState<string | null>(null);
+  const nicknameOperation = useRef<{ signature: string; id: string } | null>(null);
   const savePreferences = async (patch: { themeId?: ConversationThemeId; nicknames?: Record<string, string | null> }): Promise<boolean> => {
     if (!selectedId || !authorized || prefSaving) return false;
     setPrefSaving(true);
     setPrefError(null);
     try {
-      const updated = await session.api.updatePreferences(selectedId, patch);
+      let request: typeof patch & { operationId?: string } = patch;
+      if (patch.nicknames) {
+        const signature = JSON.stringify([session.api.session.actor.id, selectedId, Object.entries(patch.nicknames).sort(([a], [b]) => a.localeCompare(b))]);
+        if (nicknameOperation.current?.signature !== signature) nicknameOperation.current = { signature, id: crypto.randomUUID() };
+        request = { ...patch, operationId: nicknameOperation.current.id };
+      }
+      const updated = await session.api.updatePreferences(selectedId, request);
       if (!alive.current) return false;
       if (live) live.applyConversation(updated);
       else setConversations(prev => prev.map(c => c.id === updated.id ? updated : c));
+      if (patch.nicknames) { nicknameOperation.current = null; notifyViewerNicknamesChanged(session.api.session.actor.id); }
       return true;
     } catch (e) {
       if (alive.current) setPrefError(safeApiMessage(e, 'Could not save conversation settings. Try again.'));
@@ -341,6 +353,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
       if (nick) msg.senderName = nick;
     }
   }
+  const timelineMessages = mergeSharedNicknameTimeline(presented.messages, nicknameEvents.messages, rows);
   const sharedFiles = presented.messages.flatMap(message => (message.attachments ?? []).filter(attachment => !attachment.storage).map(attachment => ({ message, attachment })));
   const pinnedIds = new Set((selectedId ? pinState.collections[selectedId]?.items : undefined)?.map(pin => pin.message.id) ?? []);
   for (const message of presented.messages) if (!message.isDeleted && pinnedIds.has(message.id)) message.isPinned = true;
@@ -459,6 +472,8 @@ export function SecureConversationPanel({ session, live, active = true, selected
           {...(selectedId&&peer?{callTarget:{conversationId:selectedId,peer:{id:peer.id,name,...(peer.avatarUrl?{avatarUrl:peer.avatarUrl}:{})}}}:{})}
           {...(presence && presence !== 'unknown' ? { presence } : {})}
           {...(selected ? { customization: {
+            viewerId: actorId, conversationId: selected.id,
+            updatedAt: selected.updatedAt,
             themeId: selected.themeId ?? 'default',
             participants: selected.participants.map(p => ({ id: p.id, displayName: p.displayName, username: p.username, ...(selected.nicknames?.[p.id] ? { nickname: selected.nicknames[p.id] } : {}) })),
             canEdit: authorized,
@@ -486,6 +501,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
             {onOpenFriends && <Button size="sm" variant="outline" onClick={onOpenFriends}>Manage friendship</Button>}
           </div>}
           {localHidden.unavailable && <p role="status" className={styles.notice}>Local Delete for Me preferences could not be loaded. Allow browser storage to keep messages hidden on this device.</p>}
+          {nicknameEvents.error && <p role="status" className={styles.notice}>Nickname change history is temporarily unavailable. Refresh to retry.</p>}
           {localDeleteError && <p role="alert" className={styles.warning}>{localDeleteError}</p>}
           {unsendError && <p role="alert" className={styles.warning}>{unsendError}</p>}
           {selectedId && pinState.errors[selectedId] && <p role="alert" className={styles.warning}>{pinState.errors[selectedId]}</p>}
@@ -494,7 +510,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
             <p>Some earlier messages cannot be decrypted in this browser. Use the original browser profile if it still has their keys. Enrolling another device does not recover earlier messages. New messages can still work once your current device and contact keys are verified.</p>
           </div>}
           {cursor && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void older()}>Load older messages</Button>}
-          <MessageList key={selectedId} messages={presented.messages} callEvents={callEvents} emptyState={emptyState} verifiedMessageIds={presented.verifiedIds} currentUserId={actorId}
+          <MessageList key={selectedId} messages={historyLoaded ? timelineMessages : presented.messages} callEvents={callEvents} emptyState={emptyState} verifiedMessageIds={presented.verifiedIds} currentUserId={actorId}
             currentUserName={actorDisplay} active={visible} transportMode="realtime" capabilities={chatCapabilities}
             canForwardMessage={canForwardAuthenticatedMessage}
             canEditMessage={ready&&!busy&&!revoked}
