@@ -217,7 +217,7 @@ test('T-5D-05 G18/G20/G21: history cursor, permitted single reads, sender tombst
     assert.deepEqual([badQuery.status, badQuery.body.code], [400, 'VALIDATION_ERROR']);
 });
 
-test('T-5D-06/G22-G24: private monotonic read position, receipt deduplication, and G25 remains unavailable', async t => {
+test('T-5D-06/G22-G25: private monotonic read position, receipt deduplication, and sender-only receipts', async t => {
     const f = await fixture(t);
     const owner = f.actors.owner, member = f.actors.member;
     const sent = await actorRequest(owner, 'POST', endpoint(f.groupId, '/messages'), { body:envelope(owner, f.groupId, 'receipt-msg', 'Group Owner') });
@@ -238,7 +238,10 @@ test('T-5D-06/G22-G24: private monotonic read position, receipt deduplication, a
     const position = await actorRequest(member, 'GET', endpoint(f.groupId, '/read-position'));
     assert.deepEqual(position.body, { readPosition:1 });
     const receipts = await actorRequest(member, 'GET', endpoint(f.groupId, `/messages/${id}/receipts`));
-    assert.deepEqual([receipts.status, receipts.body.code], [503, 'FEATURE_UNAVAILABLE']);
+    assert.deepEqual([receipts.status, receipts.body.code], [404, 'NOT_FOUND']);
+    const senderReceipts = await actorRequest(owner, 'GET', endpoint(f.groupId, `/messages/${id}/receipts`));
+    assert.equal(senderReceipts.status, 200);
+    assert.deepEqual(senderReceipts.body.items, [receipt.body.receipt]);
     const hidden = await actorRequest(f.actors.pendingInvitee, 'GET', endpoint(f.groupId, `/messages/${id}/receipts`));
     assert.deepEqual([hidden.status, hidden.body.code], [404, 'NOT_FOUND']);
 

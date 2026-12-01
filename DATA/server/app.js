@@ -11,6 +11,7 @@ const { AuthError,sendError }=require('./auth/errors');
 const { createSocialService }=require('./social/service');
 const { createSocialRouters }=require('./routes/social');
 const { createConversationService }=require('./conversations/service');
+const { createGroupPreferences }=require('./conversations/groupPreferences');
 const { createConversationRouter }=require('./routes/conversations');
 const { createMessageService }=require('./messaging/service');
 const { createGroupMessageService }=require('./messaging/group');
@@ -32,6 +33,7 @@ const { createFeatureGate }=require('./features/gate');
 const {createEncryptedAttachmentService}=require('./messaging/attachments');
 const {createEncryptedAttachmentRouter}=require('./routes/attachments');
 const {createVoiceRooms,createVoiceRoomRouter}=require('./voice/rooms');
+const {createVoiceRoomChat,createVoiceRoomChatRouter}=require('./voice/chat');
 
 function isPlainFeatureObject(value) {
     if (value===null || typeof value!=='object' || Array.isArray(value)) return false;
@@ -92,11 +94,20 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
     // The combined DATA/realtime host installs the existing LiveKit handler here, before body parsing.
     // DATA still enforces its own Origin/transport/session/CSRF policy on every request.
     let directCallTokens=null;
+    let voicePresenceHandler=null;
     app.all(['/api/calls/token','/api/voice/token'],middleware.requireAuth,(req,res,next)=>['GET','HEAD'].includes(req.method)?next():middleware.requireCsrf(req,res,next),(req,res,next)=>{
         if(!directCallTokens)return sendError(res,'FEATURE_UNAVAILABLE',503);
         Promise.resolve(directCallTokens(req,res)).then(handled=>{if(!handled&&!res.headersSent)sendError(res,'FEATURE_UNAVAILABLE',503);},next);
     });
-    const voiceRooms=createVoiceRooms({db,auth,...(dependencies.limiter?{limiter:dependencies.limiter}:{})});
+    app.get('/api/voice/presence',middleware.requireAuth,(req,res,next)=>{
+        if(!voicePresenceHandler)return res.json({status:'unavailable',rooms:{}});
+        Promise.resolve(voicePresenceHandler(req,res)).then(handled=>{if(!handled&&!res.headersSent)res.json({status:'unavailable',rooms:{}});},next);
+    });
+    const voiceRoomsEnabled=dependencies.voiceRoomsEnabled ?? !config.production;
+    const voiceRooms=createVoiceRooms({db,auth,groupRoomsEnabled:features?.groupApi===true&&voiceRoomsEnabled,
+        legacyVoiceRoomsEnabled:dependencies.legacyVoiceRoomsEnabled!==false,...(dependencies.limiter?{limiter:dependencies.limiter}:{})});
+    const voiceRoomChat=createVoiceRoomChat({db,auth,voiceRooms,...(dependencies.limiter?{limiter:dependencies.limiter}:{})});
+    app.use('/api/voice/rooms',createVoiceRoomChatRouter(voiceRoomChat,middleware));
     app.use('/api/voice/rooms',createVoiceRoomRouter(voiceRooms,middleware));
     const social=createSocialService({db,auth,options:dependencies.socialOptions,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
     const socialRouters=createSocialRouters(social,middleware);
@@ -123,17 +134,18 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
     const messaging=createMessageService({recipientKeyVerifier:keys.verifier,...messageOptions,db,auth,conversations,attachments:encryptedAttachments,
         verifyKeysInTransaction:keys.verifyInTransaction,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
     const messageRouters=createMessageRouters(messaging,middleware);
-    const pins=createPinService({db,auth,conversations,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
+    const pins=createPinService({db,auth,conversations,groups,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
     const pinRouters=createPinRouters(pins,middleware);
     app.use('/api/conversations',pinRouters.conversations);
     app.use('/api/messages',pinRouters.messages);
-    const reactions=createReactionService({db,auth,conversations,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
+    const reactions=createReactionService({db,auth,conversations,groups,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
     const reactionRouters=createReactionRouters(reactions,middleware);
     app.use('/api/conversations',reactionRouters.conversations);
     app.use('/api/messages',reactionRouters.messages);
     // Exact history routes precede the metadata router; every other path falls through.
     app.use('/api/conversations',messageRouters.history);
-    app.use('/api/conversations',createConversationRouter(conversations,middleware));
+    const groupPreferences=createGroupPreferences({db,groups,repositories:conversations.repositories});
+    app.use('/api/conversations',createConversationRouter(conversations,middleware,groupPreferences));
     app.use('/api/messages',messageRouters.lifecycle);
     const groupKeys=createGroupKeyService({db,auth,groups});
     // An explicit null in messageOptions is the test harness saying "no verifier"; it must not
@@ -183,11 +195,16 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
     return {app,auth,social,conversations,keys,groupKeys,messaging,groups,groupMessages,
         attachments:canonicalEnabled ? canonicalAttachments : encryptedAttachments,
         encryptedAttachments,canonicalAttachments,
-        features:groups.features,voiceRooms,adapters,middleware,
+        features:groups.features,voiceRooms,voiceRoomChat,adapters,middleware,
         setDirectCallTokenHandler(handler){
             if(handler!==null&&typeof handler!=='function')throw new TypeError('Invalid direct call token handler');
             if(handler&&directCallTokens)throw new TypeError('Direct call token handler is already installed');
             directCallTokens=handler;
+        },
+        setVoicePresenceHandler(handler){
+            if(handler!==null&&typeof handler!=='function')throw new TypeError('Invalid voice presence handler');
+            if(handler&&voicePresenceHandler)throw new TypeError('Voice presence handler is already installed');
+            voicePresenceHandler=handler;
         }};
 }
 module.exports={createApp};

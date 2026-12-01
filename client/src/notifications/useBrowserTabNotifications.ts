@@ -23,7 +23,7 @@ export function useBrowserTabNotifications(unread: Readonly<Record<string, numbe
     }));
     if (!icons.length) return;
     const controller = new AbortController(); let active = true, badge: string | undefined;
-    void fetch('/branding/favicon.svg', { credentials: 'omit', cache: 'force-cache', signal: controller.signal })
+    void fetch('/branding/favicon-badge.svg', { credentials: 'omit', cache: 'force-cache', signal: controller.signal })
       .then(response => { if (!response.ok) throw new Error('Favicon unavailable'); return response.text(); })
       .then(source => {
         if (!active) return;

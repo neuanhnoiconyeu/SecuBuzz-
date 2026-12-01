@@ -6,9 +6,15 @@ import { AfterlifeScene, PixelBadge } from '@/components/afterlife/AfterlifeUI';
 import { Button } from '@/components/ui';
 import { FriendsPage } from '@/components/friends/FriendsPage';
 import { GroupsPage } from '@/components/groups/GroupsPage';
+import type { GroupActivity } from '@/groups/useBackgroundGroupActivity';
+import { GroupVoiceRoom } from '@/components/groups/GroupVoiceRoom';
+import type { RemoteGroup } from '@/groups/groupModel';
+import { isCallFinished } from '@/calls/directCallMachine';
 import { FileManagementCenter } from '@/components/files/FileManagementCenter';
 import { AIHub } from '@/components/ai/AIHub';
 import { createAIProvider } from '@/ai/demoAIProvider';
+import { AI_REMOTE_DISCLOSURE } from '@/ai/remoteAIProvider';
+import type { AISessionConsentScope } from '@/ai/sessionConsent';
 import { ProfileDialog } from '@/components/profile/ProfileDialog';
 import { useAuth } from '@/auth/AuthProvider';
 import { ApiError, type SessionApi } from '@/api/sessionApi';
@@ -27,6 +33,7 @@ import { useConversationBuzz } from '@/hooks/useConversationBuzz';
 import { ActivityToast } from './ActivityToast';
 import { NotificationSoundProvider, NotificationSoundToggle, useNotificationAudio } from '@/notifications/NotificationSoundProvider';
 import { useBrowserTabNotifications } from '@/notifications/useBrowserTabNotifications';
+import type { VoiceRealtimeBus } from '@/voice/voiceChatTypes';
 
 interface Resources { version: number; api: SessionApi; profiles: RemoteProfileService; friends: RemoteFriendsService; secure: SecureMessagingSession; live?: SecureRealtimeWorkspace }
 function sectionFromHash(): MessengerSection {
@@ -35,34 +42,98 @@ function sectionFromHash(): MessengerSection {
 }
 
 /** Real sessions have no demo transport, conversations, AI provider or inferred presence. */
-export function RealMessengerWorkspace({ onOpenVoiceRooms, active = true }: { onOpenVoiceRooms?: () => void; active?: boolean } = {}) {
+export function RealMessengerWorkspace({ onOpenVoiceRooms, active = true, voiceRealtimeBus, voiceDockRef, communityVoiceBusy = false }: {
+  onOpenVoiceRooms?: () => void; active?: boolean; voiceRealtimeBus?: VoiceRealtimeBus;
+  voiceDockRef?: (node: HTMLDivElement | null) => void; communityVoiceBusy?: boolean;
+} = {}) {
   const auth = useAuth();
   const createApi = auth.createSessionApi;
   const actor = useRef(auth.user).current;
   const [resources, setResources] = useState<Resources | null>(null);
+  const [groupVoiceBusy, setGroupVoiceBusy] = useState(false);
   const resourceVersion = useRef(0);
+  const voiceBusRef = useRef(voiceRealtimeBus);
+  voiceBusRef.current = voiceRealtimeBus;
   useEffect(() => {
     if (!actor) return;
     const api = createApi?.() ?? { actor, request: async () => { throw new ApiError('unavailable'); }, dispose() {} };
     const secure = new SecureMessagingSession(api);
     const live = api.realtimeAuth ? new SecureRealtimeWorkspace(secure, window.location.origin) : undefined;
+    const unsubscribeVoice = live?.transport.voiceRooms.subscribe((event) => {
+      voiceBusRef.current?.emit(event);
+    });
     live?.start();
     setResources({ version: ++resourceVersion.current, api, profiles: new RemoteProfileService(api), friends: new RemoteFriendsService(api), secure, ...(live ? { live } : {}) });
-    return () => { live?.dispose(); secure.dispose(); api.dispose(); };
+    return () => { unsubscribeVoice?.(); live?.dispose(); secure.dispose(); api.dispose(); };
   }, [actor, createApi]);
   if(!resources)return <p role="status">Opening your workspace…</p>;
   // Hide the conversation workspace, while the single call layer stays visible over Voice Rooms.
-  const content=<div hidden={!active}><ConnectedMessenger key={resources.version} resources={resources} active={active} {...(onOpenVoiceRooms ? { onOpenVoiceRooms } : {})}/></div>;
+  const mediaRestriction = groupVoiceBusy || communityVoiceBusy ? 'Leave your Voice Room before starting or answering a private call.' : undefined;
+  const content=<div hidden={!active}><ConnectedMessenger key={resources.version} resources={resources} active={active}
+    groupVoiceBusy={groupVoiceBusy} onGroupVoiceBusy={setGroupVoiceBusy} communityVoiceBusy={communityVoiceBusy} voiceRealtimeBus={voiceRealtimeBus}
+    {...(onOpenVoiceRooms ? { onOpenVoiceRooms } : {})} {...(voiceDockRef ? { voiceDockRef } : {})}/></div>;
+  const currentCallUser = auth.user ?? actor;
   return <NotificationSoundProvider key={resources.version} accountId={actor?.id ?? resources.api.actor.id}>
-    {resources.live&&actor?<DirectCallsRuntime key={resources.version} client={resources.live.transport} user={actor} sessionApi={resources.api} enabled={REAL_ACCOUNT_MESSAGING_CAPABILITIES.directCalls}>{content}</DirectCallsRuntime>:content}
+    {resources.live&&currentCallUser?<DirectCallsRuntime key={resources.version} client={resources.live.transport} user={currentCallUser} sessionApi={resources.api}
+      mediaRestriction={mediaRestriction} enabled={REAL_ACCOUNT_MESSAGING_CAPABILITIES.directCalls}>{content}</DirectCallsRuntime>:content}
   </NotificationSoundProvider>;
 }
 
-function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources: Resources; onOpenVoiceRooms?: () => void; active: boolean }) {
+function ConnectedMessenger({ resources, onOpenVoiceRooms, active, voiceDockRef, groupVoiceBusy, onGroupVoiceBusy, communityVoiceBusy, voiceRealtimeBus }: {
+  resources: Resources; onOpenVoiceRooms?: () => void; active: boolean; voiceDockRef?: (node: HTMLDivElement | null) => void;
+  groupVoiceBusy: boolean; onGroupVoiceBusy(busy: boolean): void; communityVoiceBusy: boolean;
+  voiceRealtimeBus?: VoiceRealtimeBus | undefined;
+}) {
   const auth = useAuth();
   const profile = useCurrentProfile(resources.profiles);
   const friends = useFriends(resources.friends);
-  const aiProvider = useMemo(() => createAIProvider(auth.user?.isDemo ?? false), [auth.user?.isDemo]);
+  const syncCallbacks = useRef({
+    syncUser: auth.syncUser,
+    loadProfile: profile.loadProfile,
+    refreshFriends: friends.refresh,
+    applyFriendProfile: friends.applyProfileUpdate,
+  });
+  syncCallbacks.current = {
+    syncUser: auth.syncUser,
+    loadProfile: profile.loadProfile,
+    refreshFriends: friends.refresh,
+    applyFriendProfile: friends.applyProfileUpdate,
+  };
+  useEffect(() => {
+    if (!profile.profile) return;
+    syncCallbacks.current.syncUser?.({
+      displayName: profile.profile.displayName,
+      avatar: profile.profile.avatar,
+      avatarUrl: profile.profile.avatarUrl ?? null,
+    });
+  }, [profile.profile]);
+  useEffect(() => {
+    if (!resources.live) return;
+    return resources.live.transport.profiles.subscribe((event) => {
+      if (event.userId === resources.api.actor.id) {
+        void syncCallbacks.current.loadProfile();
+        syncCallbacks.current.syncUser?.({
+          displayName: event.displayName,
+          avatar: event.avatar,
+          avatarUrl: event.avatarUrl,
+        });
+      }
+      syncCallbacks.current.applyFriendProfile?.({
+        userId: event.userId,
+        displayName: event.displayName,
+        avatar: event.avatar,
+        avatarUrl: event.avatarUrl,
+      });
+      void syncCallbacks.current.refreshFriends({ quiet: true });
+      void resources.live?.refresh().catch(() => {});
+    });
+  }, [resources]);
+  const aiUser = auth.user;
+  const aiProvider = useMemo(() => createAIProvider(aiUser?.isDemo ?? false), [aiUser?.isDemo]);
+  const aiConsentScope = useMemo<AISessionConsentScope | null>(() => {
+    if (!aiUser || aiUser.isDemo || aiProvider.mode !== 'remote') return null;
+    return { userId: aiUser.id, sessionVersion: auth.sessionVersion, provider: 'gemini', purpose: 'assistant', policyVersion: AI_REMOTE_DISCLOSURE.version };
+  }, [aiUser, auth.sessionVersion, aiProvider.mode]);
   useEffect(() => {
     if (process.env.NEXT_PUBLIC_AI_REMOTE_READY !== 'true') return;
     let active = true;
@@ -81,11 +152,23 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
   const [profileOpen, setProfileOpen] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [groupFocus, setGroupFocus] = useState<string | null>(null);
+  const [voiceGroup, setVoiceGroup] = useState<RemoteGroup | null>(null);
+  const [groupVoiceOpen, setGroupVoiceOpen] = useState(false);
+  const [groupVoiceDock, setGroupVoiceDock] = useState<HTMLDivElement | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState('');
   const audio = useNotificationAudio();
+  const [groupActivity, setGroupActivity] = useState<GroupActivity | null>(null);
+  const showGroupActivity = useCallback((event: GroupActivity) => {
+    audio?.notify(event.kind, event.id);
+    setGroupActivity(event);
+  }, [audio]);
   const onIncomingMessage = useCallback((event: NonNullable<ReturnType<SecureRealtimeWorkspace['getSnapshot']>['incomingMessage']>) => audio?.notify('message', JSON.stringify([event.conversationId, event.id])), [audio]);
   const onIncomingBuzz = useCallback((event: { id: string }) => audio?.notify('buzz', event.id), [audio]);
   const { snapshot, message, dismissMessage } = useRealtimeNotifications(resources.live, resources.api.actor.id, conversationId, active && section === 'chats', onIncomingMessage);
   const calls = useDirectCalls();
+  const privateCallBusy = Boolean(calls && (calls.busy || (calls.state.phase !== 'idle' && !isCallFinished(calls.state))));
+  const groupJoinRestriction = privateCallBusy ? 'Finish your private call before joining a Voice Room.'
+    : communityVoiceBusy ? 'Leave the community Voice Room before joining a group Voice Room.' : undefined;
   const incomingCall = calls?.signalStatus === 'connected' && !calls.busy && calls.state.phase === 'ringing' &&
     calls.state.call.direction === 'incoming' && calls.state.call.source === 'transport' ? calls.state.call.kind : null;
   useBrowserTabNotifications(snapshot.unread, incomingCall);
@@ -108,10 +191,11 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
     <div className="messenger-app messenger-app--rail real-messenger" data-buzz-active={Boolean(buzz.effectConversation)}>
       <div className="messenger-window-chrome">
         <div className="al3-window-chrome-copy">
-          <span className="al3-titlebar-brand">Afterlife</span>
-          <span className="al3-titlebar-sub">SecuBuzz</span>
+          <span className="al3-titlebar-brand">SecuBuzz</span>
+          <span className="al3-titlebar-sub">Ambient</span>
         </div>
         {auth.error && <p role="alert" className="al3-titlebar-alert">{auth.error.message}</p>}
+        {voiceNotice && <p role="status" className="al3-titlebar-alert">{voiceNotice}</p>}
         <span className="al3-window-chrome-status">Signed in</span>
       </div>
       <MainNavigation activeSection={section} onSelect={selectSection} mode="remote"
@@ -120,7 +204,13 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
         profileActions={<NotificationSoundToggle />} />
       <section id="chats" className="messenger-chat-section real-chat-section" hidden={section !== 'chats'} aria-labelledby="real-chats-title">
         <SecureConversationPanel session={resources.secure} live={resources.live} active={active && section === 'chats'} selectedId={conversationId} onSelect={setConversationId} displayName={account?.displayName ?? ''}
-          onOpenVoiceRooms={onOpenVoiceRooms} onOpenFriends={() => selectSection('friends')}
+          onOpenVoiceRooms={onOpenVoiceRooms ? () => {
+            if (groupVoiceBusy || privateCallBusy) {
+              setVoiceNotice(groupVoiceBusy ? 'Leave your group Voice Room before opening community rooms.' : 'Finish your private call before opening community rooms.');
+              return;
+            }
+            setVoiceNotice(''); onOpenVoiceRooms();
+          } : undefined} onOpenFriends={() => selectSection('friends')}
           onNewConversation={() => selectSection('friends')} buzzController={buzz} />
       </section>
       <section id="friends" className="messenger-friends-section" hidden={section !== 'friends'} aria-labelledby="friends-page-title">
@@ -129,7 +219,9 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
       </section>
       <section id="groups" className="messenger-groups-section" hidden={section !== 'groups'} aria-labelledby="groups-page-title">
         <GroupsPage api={resources.api} secure={resources.secure} currentUserId={auth.user?.id ?? ''}
-          displayName={account?.displayName ?? ''} active={section === 'groups'} focusGroupId={groupFocus} />
+          displayName={account?.displayName ?? ''} active={active && section === 'groups'} focusGroupId={groupFocus} onActivity={showGroupActivity}
+          onOpenVoiceRooms={group => { setVoiceNotice(''); setVoiceGroup(group); setGroupVoiceOpen(true); }}
+          onOpenFiles={() => selectSection('files')} />
       </section>
       <section id="files" className="messenger-files-section" hidden={section !== 'files'} aria-labelledby="files-page-title">
         <FileManagementCenter session={resources.secure} api={resources.api} active={section === 'files'}
@@ -137,7 +229,7 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
           onOpenGroup={groupId => { setGroupFocus(groupId); selectSection('groups'); }} />
       </section>
       <AIHub active={section === 'ai'} provider={aiProvider} conversationId={conversationId ?? ''}
-        entry={null} onReviewDraft={() => {}} />
+        entry={null} onReviewDraft={() => {}} consentScope={aiConsentScope} />
       <section id="security" className="messenger-security-section" hidden={section !== 'security'} aria-labelledby="real-security-title">
         <div className="security-page-heading"><h1 id="real-security-title" className="display-heading display-heading--page">Security</h1>
           <p>Your account uses server-verified sessions. Profile and friendship changes require a security check.</p>
@@ -155,6 +247,8 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
             <h3>Device enrollment</h3><p>Browser enrollment is explicit in Chats. A saved account session does not by itself prove device trust.</p></article>
         </div>
       </section>
+      {voiceDockRef && <div className="real-voice-dock" ref={voiceDockRef} />}
+      {voiceGroup && <div className="group-voice-dock" ref={setGroupVoiceDock} />}
       <footer className="real-account-footer">
         <span className="real-account-identity" title={accountLabel}>{accountLabel}</span>
         {auth.error && <p role="alert">{auth.error.message}</p>}
@@ -162,7 +256,12 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active }: { resources
           leadingIcon={<LogOut size={18} aria-hidden="true" />} loading={auth.pending === 'logout'} disabled={Boolean(auth.pending)} onClick={() => void auth.logout()} />
       </footer>
     </div>
-    {buzz.notice ? <ActivityToast id={buzz.notice} text={buzz.notice} kind="buzz" onDismiss={buzz.dismiss} />
+    {voiceGroup && <GroupVoiceRoom api={resources.api} group={voiceGroup} open={groupVoiceOpen} onOpenChange={setGroupVoiceOpen}
+      onMediaBusy={onGroupVoiceBusy} dock={groupVoiceDock} joinRestriction={groupJoinRestriction} realtimeBus={voiceRealtimeBus} />}
+    {groupActivity ? <ActivityToast id={groupActivity.id} kind={groupActivity.kind}
+      text={groupActivity.kind === 'buzz' ? `${groupActivity.name} buzzed ${groupActivity.groupName}` : `New message in ${groupActivity.groupName} from ${groupActivity.name}`}
+      onDismiss={() => setGroupActivity(null)} onOpen={() => { setGroupFocus(groupActivity.groupId); selectSection('groups'); }} />
+      : buzz.notice ? <ActivityToast id={buzz.notice} text={buzz.notice} kind="buzz" onDismiss={buzz.dismiss} />
       : message && <ActivityToast id={JSON.stringify([message.conversationId, message.id])} text={`New message from ${message.senderName}`} kind="message" onDismiss={dismissMessage}
         {...(active ? { onOpen: () => { setConversationId(message.conversationId); selectSection('chats'); } } : {})} />}
     <ProfileDialog mode="remote" open={profileOpen} onOpenChange={setProfileOpen} profile={profile.profile}

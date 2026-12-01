@@ -19,30 +19,34 @@ import '@/styles/direct-calls.css';
 import '@/styles/afterlife.css';
 import '@/styles/afterlife-auth.css';
 import '@/styles/afterlife-v3.css';
+import '@/styles/afterlife-ambient.css';
+import '@/styles/brand.css';
 
 export const metadata: Metadata = {
-  title: 'SecuBuzz — Afterlife V3',
+  applicationName: 'SecuBuzz',
+  title: 'SecuBuzz',
   description:
-    'SecuBuzz Afterlife V3 — a secure retro-modern messenger: direct and group chats, encrypted files, productivity AI and voice/video calls.',
+    'SecuBuzz — a secure, retro-modern messenger: direct and group chats, encrypted files, productivity AI and voice/video calls.',
   keywords: [
+    'SecuBuzz',
     'messenger',
     'browser encryption',
     'encryption',
-    'Yahoo! Security Messenger 2.0',
+    'secure messenger',
     'retro',
     'security',
     'devops',
   ],
-  authors: [{ name: 'Yahoo! Security Messenger Contributors' }],
+  authors: [{ name: 'SecuBuzz Contributors' }],
   creator: BRAND_NAME,
   icons: {
     icon: [
-      { url: '/branding/favicon.svg', type: 'image/svg+xml', sizes: 'any' },
-      { url: '/branding/favicon-32.png', type: 'image/png', sizes: '32x32' },
-      { url: '/branding/favicon-16.png', type: 'image/png', sizes: '16x16' },
+      { url: '/branding/favicon.ico?v=ghost1', type: 'image/x-icon', sizes: '16x16 32x32 48x48' },
+      { url: '/branding/favicon-32.png?v=ghost1', type: 'image/png', sizes: '32x32' },
+      { url: '/branding/favicon-16.png?v=ghost1', type: 'image/png', sizes: '16x16' },
     ],
-    shortcut: '/branding/favicon-32.png',
-    apple: { url: '/branding/apple-touch-icon.png', type: 'image/png', sizes: '180x180' },
+    shortcut: '/branding/favicon.ico?v=ghost1',
+    apple: { url: '/branding/apple-touch-icon.png?v=ghost1', type: 'image/png', sizes: '180x180' },
   },
   robots: {
     index: true,
@@ -52,14 +56,14 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     url: 'https://securebuzz.local',
-    title: 'SecuBuzz — Afterlife V3',
-    description: 'A local messenger demo with Yahoo-inspired design, profiles, and browser-side encryption.',
+    title: 'SecuBuzz — Secure Retro Messenger',
+    description: 'A retro-modern, encrypted messenger with the SecuBuzz Ambient design.',
     siteName: BRAND_NAME,
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'SecuBuzz — Afterlife V3',
-    description: 'A Yahoo-inspired messenger UI with a local browser encryption demo.',
+    title: 'SecuBuzz — Secure Retro Messenger',
+    description: 'An encrypted, retro-modern messenger with ambient design.',
   },
 };
 

@@ -1,0 +1,33 @@
+/* SecuBuzz brand identity — original purple ghost-with-headphones artwork restored.
+   The mark/mascot use /afterlife/ghost-mascot.png exactly as authored (rendered as a
+   decorative background, matching the original asset usage); the SECUBUZZ wordmark is
+   Bungee text. Internal "Afterlife" identifiers are preserved. */
+
+.sb-logo { display: inline-flex; align-items: center; gap: 0.55rem; min-width: 0; line-height: 1; }
+.sb-mark, .sb-app-icon, .sb-logo-mark {
+  display: inline-block;
+  background: url('/afterlife/ghost-mascot.png') center / contain no-repeat;
+  aspect-ratio: 1312 / 1199;
+  height: auto;
+}
+.sb-logo-mark { width: 2.2rem; filter: drop-shadow(0 3px 10px rgba(139, 92, 246, 0.35)); }
+.sb-logo--sm .sb-logo-mark { width: 1.7rem; }
+.sb-logo--md .sb-logo-mark { width: 2.4rem; }
+.sb-logo--lg .sb-logo-mark { width: clamp(2.6rem, 6vw, 3.4rem); }
+.sb-wordmark { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.08em; color: var(--color-text); white-space: nowrap; }
+.sb-logo--sm .sb-wordmark { font-size: 1rem; }
+.sb-logo--md .sb-wordmark { font-size: 1.35rem; }
+.sb-logo--lg .sb-wordmark { font-size: clamp(2rem, 5.5vw, 3rem); }
+
+/* Brand lockup wrapper (BrandLogo / BrandIcon) */
+.brand-logo { display: inline-flex; align-items: center; min-width: 0; }
+.messenger-window-chrome .sb-wordmark { color: var(--color-chrome-text); }
+
+/* Authentication lockup (original ghost mark + SECUBUZZ wordmark) */
+.al3-auth__logo { display: inline-flex; align-items: center; gap: 0.7rem; }
+.al3-auth__logo .sb-wordmark { color: var(--color-text); text-shadow: 0 0 26px rgba(139, 92, 246, 0.35); }
+.al3-auth__logo .sb-logo-mark { filter: drop-shadow(0 10px 26px rgba(139, 92, 246, 0.45)); }
+
+/* AI Hub brand mark (original ghost artwork) */
+.ai-hub-brand { display: inline-flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.ai-brand-mark { flex: 0 0 auto; width: 1.6rem; aspect-ratio: 1312 / 1199; filter: drop-shadow(0 2px 8px rgba(139, 92, 246, 0.4)); }

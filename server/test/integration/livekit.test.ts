@@ -54,7 +54,7 @@ test('issues a signed, room-scoped, session-bounded token using only authenticat
   assert.equal(claims.video?.room, details.roomName);
   assert.equal(claims.video?.roomJoin, true);
   assert.equal(claims.video?.canPublishData, false);
-  assert.deepEqual(claims.video?.canPublishSources, ['microphone', 'camera']);
+  assert.deepEqual(claims.video?.canPublishSources, ['microphone', 'camera', 'screen_share']);
   assert.ok(!claims.video?.roomAdmin && !claims.video?.roomCreate && !claims.video?.roomList);
   assert.ok((claims.exp as number) * 1_000 <= server.expiry.getTime());
   assert.ok(Date.parse(details.expiresAt) <= server.expiry.getTime());
@@ -80,6 +80,7 @@ test('DATA catalog tokens use authenticated identity, a separate room and at mos
   const claims=await new TokenVerifier(apiKey,apiSecret).verify(details.token);
   assert.equal(claims.name,actor.displayName);assert.equal(claims.sub,liveKitParticipantIdentity(actor));
   assert.equal(claims.video?.room,details.roomName);assert.equal(claims.video?.canPublishData,false);
+  assert.deepEqual(claims.video?.canPublishSources,['microphone','camera','screen_share']);
   assert.ok((claims.exp as number)-(claims.nbf as number)<=30);
   assert.deepEqual(observed,[[actor.userId,id],[actor.userId,id]]);
   assert.equal((await server.post({roomId:'unknown'})).status,403);

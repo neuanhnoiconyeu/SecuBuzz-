@@ -71,8 +71,10 @@ export class E2eeApi {
     }
     return { ...c, participants, themeId: c.themeId as ConversationThemeId, nicknames } as unknown as DirectConversation;
   }
-  async updatePreferences(cid: string, patch: { themeId?: ConversationThemeId; nicknames?: Record<string, string | null> }): Promise<DirectConversation> {
-    const r = exact(await this.session.request(`/api/conversations/${part(cid)}/preferences`, { method: 'PATCH', body: patch }), ['conversation']);
+  async updatePreferences(cid: string, patch: { themeId?: ConversationThemeId; nicknames?: Record<string, string | null>; operationId?: string }): Promise<DirectConversation> {
+    const raw = object(await this.session.request(`/api/conversations/${part(cid)}/preferences`, { method: 'PATCH', body: patch }));
+    const r = exact(raw, Object.prototype.hasOwnProperty.call(raw, 'nicknameChangeCount') ? ['conversation', 'nicknameChangeCount'] : ['conversation']);
+    if (r.nicknameChangeCount !== undefined && (!Number.isInteger(r.nicknameChangeCount) || (r.nicknameChangeCount as number) < 0 || (r.nicknameChangeCount as number) > 2)) throw new E2eeError('invalid_proof');
     const result = this.conversationResponse(r.conversation);
     if (result.conversation.id !== cid) throw new E2eeError('invalid_proof');
     return result.version === 2 ? result.conversation : this.getConversation(cid);
@@ -115,10 +117,13 @@ export class E2eeApi {
     if (!conversation.participants.some(p => p.id === recipientId)) throw new E2eeError('invalid_proof');
     return conversation;
   }
-  async state(cid: string, participants: string[]): Promise<KeyState> {
+  async state(cid: string, expectedParticipants?: string[]): Promise<KeyState> {
     const r = exact(await this.session.request(`/api/conversations/${part(cid)}/keys`), ['conversationId', 'participantIds', 'devices', 'currentEpoch', 'epochs', 'cursor']);
-    if (r.conversationId !== cid || !Array.isArray(r.participantIds) || JSON.stringify([...r.participantIds].sort()) !== JSON.stringify([...participants].sort()) ||
+    if (r.conversationId !== cid || !Array.isArray(r.participantIds) || r.participantIds.length !== 2 ||
+      r.participantIds.some(id => typeof id !== 'string') || new Set(r.participantIds).size !== 2 || !r.participantIds.includes(this.session.actor.id) ||
       !Array.isArray(r.devices) || r.devices.length > 20 || !Array.isArray(r.epochs) || r.epochs.length > 20) throw new E2eeError('invalid_proof');
+    const participants = expectedParticipants ?? r.participantIds as string[];
+    if (JSON.stringify([...r.participantIds].sort()) !== JSON.stringify([...participants].sort())) throw new E2eeError('invalid_proof');
     const devices = await Promise.all(r.devices.map(verifyDevice));
     if (devices.some(d => d.status !== 'active' || !participants.includes(d.userId)) || new Set(devices.map(d => d.deviceKeyId)).size !== devices.length) throw new E2eeError('invalid_proof');
     let currentEpoch: KeyState['currentEpoch'] = null;

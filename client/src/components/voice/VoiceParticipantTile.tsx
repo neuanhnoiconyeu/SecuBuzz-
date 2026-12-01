@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Maximize, Minimize, Mic, MicOff, VideoOff } from 'lucide-react';
+import { Maximize, Minimize, Mic, MicOff, MonitorUp, VideoOff, VolumeX } from 'lucide-react';
 import type { AuthUser } from '@/auth/authModel';
-import { Avatar } from '@/components/ui';
 import { ProfileAvatar } from '@/components/profile/ProfileAvatar';
+import type { ProfileAvatarId } from '@/profiles/profileModel';
 import type { VoiceParticipant } from '@/voice/useLiveVoiceRoom';
+import { DEFAULT_PARTICIPANT_AUDIO, type ParticipantAudioPreference } from '@/voice/participantAudio';
+import type { VoiceRoomUserVisualProfile } from './VoiceRoomChatPanel';
 import { VoiceVideo, type VideoPlaybackState } from './VoiceMedia';
+import { VoiceParticipantAudioMenu } from './VoiceParticipantAudioMenu';
 
 type NativeFullscreenVideo = HTMLVideoElement & {
   webkitEnterFullscreen?(): void;
@@ -12,13 +15,67 @@ type NativeFullscreenVideo = HTMLVideoElement & {
   webkitDisplayingFullscreen?: boolean;
   webkitSupportsFullscreen?: boolean;
 };
-export function VoiceParticipantAvatar({ person, user, size = 'lg' }: { person: VoiceParticipant; user: AuthUser; size?: 'sm' | 'lg' }) {
-  return person.isLocal ? <ProfileAvatar displayName={user.displayName} avatar={user.avatar} size={size} /> : <Avatar name={person.name} size={size} />;
+function resolveParticipantVisual(
+  person: VoiceParticipant,
+  user: AuthUser,
+  profileDirectory?: Readonly<Record<string, VoiceRoomUserVisualProfile>> | undefined,
+): { displayName: string; avatar: ProfileAvatarId; avatarUrl: string | null } {
+  if (person.isLocal) {
+    return {
+      displayName: profileDirectory?.[user.id]?.displayName ?? user.displayName,
+      avatar: user.avatar,
+      avatarUrl: user.avatarUrl ?? null,
+    };
+  }
+  const override = person.userId ? profileDirectory?.[person.userId] : undefined;
+  return {
+    displayName: override?.displayName ?? person.name,
+    avatar: override?.avatar ?? person.avatar ?? 'initials',
+    avatarUrl: override && override.avatarUrl !== undefined ? override.avatarUrl : (person.avatarUrl ?? null),
+  };
 }
 
-export function VoiceParticipantTile({ person, user, preview = false, previewStream = null }: {
-  person: VoiceParticipant; user: AuthUser; preview?: boolean; previewStream?: MediaStream | null;
+export function VoiceParticipantAvatar({
+  person,
+  user,
+  size = 'lg',
+  profileDirectory,
+}: {
+  person: VoiceParticipant;
+  user: AuthUser;
+  size?: 'sm' | 'lg';
+  profileDirectory?: Readonly<Record<string, VoiceRoomUserVisualProfile>> | undefined;
 }) {
+  const visual = resolveParticipantVisual(person, user, profileDirectory);
+  return <ProfileAvatar displayName={visual.displayName} avatar={visual.avatar} avatarUrl={visual.avatarUrl} size={size} />;
+}
+
+export function VoiceParticipantTile({
+  person,
+  user,
+  profileDirectory,
+  preview = false,
+  previewStream = null,
+  audioPreference,
+  audioMenuOpen = false,
+  onAudioMenuOpenChange,
+  onToggleLocalMute,
+  onVolumeChange,
+  onResetVolume,
+}: {
+  person: VoiceParticipant;
+  user: AuthUser;
+  profileDirectory?: Readonly<Record<string, VoiceRoomUserVisualProfile>> | undefined;
+  preview?: boolean;
+  previewStream?: MediaStream | null;
+  audioPreference?: ParticipantAudioPreference | undefined;
+  audioMenuOpen?: boolean;
+  onAudioMenuOpenChange?: ((open: boolean) => void) | undefined;
+  onToggleLocalMute?: ((participantId: string) => void) | undefined;
+  onVolumeChange?: ((participantId: string, volume: number) => void) | undefined;
+  onResetVolume?: ((participantId: string) => void) | undefined;
+}) {
+  const visual = resolveParticipantVisual(person, user, profileDirectory);
   const card = useRef<HTMLDivElement>(null);
   const source = person.video ?? previewStream;
   const hasVideo = Boolean(source);
@@ -75,23 +132,45 @@ export function VoiceParticipantTile({ person, user, preview = false, previewStr
     } finally { if (request === requests.version) requests.busy = false; }
   };
 
+  const preference = audioPreference ?? DEFAULT_PARTICIPANT_AUDIO;
+  const hasAudioControls = !person.isLocal && Boolean(onToggleLocalMute && onVolumeChange && onResetVolume && onAudioMenuOpenChange);
   const cameraState = !person.cameraEnabled && !hasVideo ? 'off' : videoState === 'error' ? 'error' : hasVideo && videoState === 'ready' ? 'live' : 'loading';
-  return <div ref={card} className={`voice-self-card voice-participant-tile ${person.speaking ? 'is-speaking' : ''}`}
-    data-participant-id={person.id} data-camera={cameraState} aria-label={person.speaking ? `${person.name}, speaking` : person.name}>
-    {person.video ? <VoiceVideo track={person.video} local={person.isLocal} label={person.isLocal ? 'Your camera' : `${person.name}'s camera`} onPlaybackState={onPlaybackState} />
-      : previewStream ? <VoiceVideo stream={previewStream} local label="Your local camera preview" onPlaybackState={onPlaybackState} /> : null}
-    {cameraState !== 'live' && <div className="voice-tile-placeholder">
-      <VoiceParticipantAvatar person={person} user={user} />
-      <span>{cameraState === 'off' ? <><VideoOff size={13} aria-hidden="true" />Camera off</> : cameraState === 'error' ? 'Video unavailable · Voice continues' : 'Waiting for video…'}</span>
-    </div>}
+  return <div ref={card} className={`voice-self-card voice-participant-tile ${person.speaking ? 'is-speaking' : ''} ${hasAudioControls && preference.muted ? 'is-local-muted' : ''} ${hasAudioControls && audioMenuOpen ? 'has-open-menu' : ''}`.trim()}
+    data-participant-id={person.id} data-camera={cameraState} data-local-muted={hasAudioControls && preference.muted ? 'true' : undefined}
+    aria-label={person.speaking ? `${visual.displayName}, speaking` : visual.displayName}
+    onContextMenu={hasAudioControls ? (event) => { event.preventDefault(); onAudioMenuOpenChange!(true); } : undefined}>
+    <div className="voice-tile-media">
+      {person.video ? <VoiceVideo track={person.video} local={person.isLocal} label={person.isLocal ? 'Your camera' : `${visual.displayName}'s camera`} onPlaybackState={onPlaybackState} />
+        : previewStream ? <VoiceVideo stream={previewStream} local label="Your local camera preview" onPlaybackState={onPlaybackState} /> : null}
+      {cameraState !== 'live' && <div className="voice-tile-placeholder">
+        <VoiceParticipantAvatar person={person} user={user} profileDirectory={profileDirectory} />
+        <span>{cameraState === 'off' ? <><VideoOff size={13} aria-hidden="true" />Camera off</> : cameraState === 'error' ? 'Video unavailable · Voice continues' : 'Waiting for video…'}</span>
+      </div>}
+    </div>
     {(hasVideo || fullscreen) && <button type="button" className="voice-fullscreen-button" onClick={() => void toggleFullscreen()}
-      disabled={!supported && !fullscreen} aria-label={`${fullscreen ? 'Exit fullscreen for' : 'Fullscreen video for'} ${person.name}`}
+      disabled={!supported && !fullscreen} aria-label={`${fullscreen ? 'Exit fullscreen for' : 'Fullscreen video for'} ${visual.displayName}`}
       title={supported ? fullscreen ? 'Exit fullscreen' : 'Fullscreen video' : 'Fullscreen unavailable in this browser'}>
       {fullscreen ? <Minimize size={18} aria-hidden="true" /> : <Maximize size={18} aria-hidden="true" />}
     </button>}
     {fullscreenError && <p className="voice-fullscreen-error" role="alert">{fullscreenError}</p>}
-    <div className="voice-self-caption"><span>{person.name}<small>{person.speaking ? 'Speaking' : person.isLocal ? preview ? 'You · Local preview' : 'You' : 'Participant'}</small></span>
-      {person.microphoneEnabled ? <Mic size={17} aria-label={preview ? 'Local microphone on' : 'Microphone on'} /> : <MicOff size={17} aria-label="Microphone muted" />}
+    <div className="voice-self-caption"><span>{visual.displayName}<small>{person.speaking ? 'Speaking' : person.isLocal ? preview ? 'You · Local preview' : 'You' : 'Participant'}{hasAudioControls && preference.muted ? ' · Muted for you' : hasAudioControls && preference.volume !== 100 ? ` · ${preference.volume}%` : ''}</small></span>
+      <span className="voice-caption-icons">
+        {person.screenShareEnabled && <MonitorUp size={15} className="voice-sharing-icon" aria-label="Sharing screen" />}
+        {hasAudioControls && preference.muted && <VolumeX size={15} className="voice-local-muted-icon" aria-label="Muted for you" />}
+        {person.microphoneEnabled ? <Mic size={17} aria-label={preview ? 'Local microphone on' : 'Microphone on'} /> : <MicOff size={17} aria-label="Microphone muted" />}
+        {hasAudioControls && (
+          <VoiceParticipantAudioMenu
+            participantId={person.id}
+            participantName={visual.displayName}
+            preference={preference}
+            open={audioMenuOpen}
+            onOpenChange={(open) => onAudioMenuOpenChange!(open)}
+            onToggleMute={() => onToggleLocalMute!(person.id)}
+            onVolumeChange={(value) => onVolumeChange!(person.id, value)}
+            onResetVolume={() => onResetVolume!(person.id)}
+          />
+        )}
+      </span>
     </div>
   </div>;
 }

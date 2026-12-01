@@ -47,7 +47,11 @@ export class RemoteProfileService implements ProfileService {
   }
   async uploadAvatar(file: File): Promise<UserProfile> {
     if (!this.api.binary) throw new ApiError('unavailable');
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    const normalizedType = file.type.split(';')[0]?.trim().toLowerCase() ?? '';
+    const supportedMime = normalizedType
+      ? ['image/png', 'image/jpeg', 'image/webp'].includes(normalizedType)
+      : /\.(png|jpe?g|webp)$/i.test(file.name);
+    if (!supportedMime) {
       throw new ProfileValidationError({ avatar: 'Choose a PNG, JPEG, or WebP image.' });
     }
     if (file.size === 0 || file.size > 2 * 1024 * 1024) {
@@ -56,7 +60,10 @@ export class RemoteProfileService implements ProfileService {
     if (this.saving) throw new ApiError('conflict');
     this.saving = true;
     try {
-      const confirmed = ownProfile(record(record(await this.api.binary('/api/users/me/avatar', { method: 'POST', body: file })).profile), this.api.actor);
+      const confirmed = ownProfile(record(record(await this.api.binary('/api/users/me/avatar', {
+        method: 'POST',
+        body: file,
+      })).profile), this.api.actor);
       this.version += 1;
       this.profile = confirmed;
       for (const listener of this.listeners) {

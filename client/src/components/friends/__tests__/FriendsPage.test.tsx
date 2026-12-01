@@ -244,4 +244,28 @@ describe('FriendsPage', () => {
     expect(searchUsers).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('private search detail')).not.toBeInTheDocument();
   });
+
+  test('renders uploaded friend avatar URLs in Friends list and Public profile dialog', async () => {
+    const service = new LocalDemoFriendsService();
+    const base = await service.getSnapshot();
+    const avaWithPhoto: FriendUser = { ...base.friends[0]!, avatarUrl: '/api/users/demo-ava/avatar?v=ava123' };
+    jest.spyOn(service, 'getSnapshot').mockResolvedValue({
+      ...base,
+      friends: [avaWithPhoto],
+    });
+    render(<Harness service={service} />);
+
+    const friendsList = await screen.findByRole('list', { name: 'Your friends' });
+    const rowAvatar = within(friendsList).getByRole('img', { name: avaWithPhoto.displayName });
+    const rowImg = rowAvatar.querySelector('img') as HTMLImageElement | null;
+    expect(rowImg).not.toBeNull();
+    expect(rowImg!.getAttribute('src')).toContain('/api/users/demo-ava/avatar?v=ava123');
+
+    fireEvent.click(within(friendsList).getByRole('button', { name: `View profile for ${avaWithPhoto.displayName}` }));
+    const profileDialog = screen.getByRole('dialog', { name: 'Public profile' });
+    const dialogAvatar = within(profileDialog).getByRole('img', { name: avaWithPhoto.displayName });
+    const dialogImg = dialogAvatar.querySelector('img') as HTMLImageElement | null;
+    expect(dialogImg).not.toBeNull();
+    expect(dialogImg!.getAttribute('src')).toContain('/api/users/demo-ava/avatar?v=ava123');
+  });
 });

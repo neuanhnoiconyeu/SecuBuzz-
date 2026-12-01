@@ -14,7 +14,7 @@ import { parseGroupMessageEnvelope } from '../e2ee/groupEnvelope.ts';
 import { safeLog } from './logger.ts';
 import { MessageRouter } from './messages.ts';
 import { PresenceManager } from './presence.ts';
-import { CLIENT_EVENT_NAMES, CLIENT_EVENTS, connectError, errorAck, SERVER_EVENTS, type ClientEventName, type KeysChangedEvent } from './protocol.ts';
+import { CLIENT_EVENT_NAMES, CLIENT_EVENTS, connectError, errorAck, SERVER_EVENTS, type ClientEventName, type KeysChangedEvent, type UserProfileUpdatedEvent, type VoiceRoomPresenceEvent } from './protocol.ts';
 import { ReceiptRouter } from './receipts.ts';
 import {
   ConnectionRegistry,
@@ -33,6 +33,7 @@ import { CALL_CLIENT_EVENTS, CALL_CLIENT_EVENT_NAMES, callError, type CallClient
 import { isCallSyncBody, parseCallAction, parseInitiateCall } from '../calls/validation.ts';
 import type { DirectCallMediaAuthorization } from '../calls/config.ts';
 import type { RealtimeActor } from './contracts.ts';
+import { isScopedGroupVoiceRoomId } from '../../../shared/livekit.ts';
 import {
   isDisplayName,
   isIdentifier,
@@ -87,6 +88,7 @@ export interface RealtimeServerHandle {
   setPresencePreference(userId: string, preference: PresencePreference): void;
   /** Emits `conversation:updated` to the conversation room. Never changes membership. */
   notifyConversationUpdated(conversationId: string, update?: { readonly displayName?: string }): number;
+  notifyGroupPreferencesUpdated(conversationId: string): Promise<number>;
   /**
    * Re-queries the authorizer for every connected user (a social change such as a block, unfriend or
    * new conversation). Returns the number of users whose access was refreshed. Never grants on failure.
@@ -104,6 +106,13 @@ export interface RealtimeServerHandle {
   notifyMessageEdited(conversationId:string,messageId:string):Promise<number>;
   notifyPinsChanged(conversationId: string): Promise<number>;
   notifyReactionsChanged(conversationId: string, messageId: string): Promise<number>;
+  notifyVoiceRoomMessage(roomId: string, messageId: string, sequence: number): Promise<number>;
+  notifyVoiceRoomMessageEdited(roomId: string, messageId: string, sequence: number): Promise<number>;
+  notifyVoiceRoomMessageDeleted(roomId: string, messageId: string, sequence: number): Promise<number>;
+  notifyVoiceRoomDeleted(roomId: string): Promise<number>;
+  notifyVoiceRoomCatalogChanged(roomId: string): Promise<number>;
+  notifyVoiceRoomPresence(presence: VoiceRoomPresenceEvent): Promise<number>;
+  notifyUserProfileUpdated(profile: UserProfileUpdatedEvent): Promise<number>;
   getStats(): RealtimeStats;
   /** Stops accepting handshakes and closes every transport. Leaves the HTTP server open. Idempotent. */
   close(): Promise<void>;
@@ -369,6 +378,31 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
       : 'malformed';
   };
 
+  const VALID_PROFILE_AVATARS = new Set(['initials', 'smile', 'star', 'rocket', 'cat']);
+  const VALID_AVATAR_PATH = /^\/api\/users\/[A-Za-z0-9._:-]+\/avatar(?:\?v=[A-Za-z0-9_-]+)?$/;
+  const notifyVoiceRoomMessageEvent = async (
+    eventName: typeof SERVER_EVENTS.voiceRoomMessageNew | typeof SERVER_EVENTS.voiceRoomMessageEdited | typeof SERVER_EVENTS.voiceRoomMessageDeleted,
+    roomId: string,
+    messageId: string,
+    sequence: number,
+  ): Promise<number> => {
+    if (!isIdentifier(roomId) || !isIdentifier(messageId) || !Number.isSafeInteger(sequence) || sequence < 1) {
+      invalidArgument('voice room message');
+    }
+    const checkAccess = config.authorizer?.canAccessVoiceRoom?.bind(config.authorizer);
+    if (closing || !checkAccess) return 0;
+    const connections = [...registry.allConnections()];
+    let emitted = 0;
+    await forEachLimited(connections, 8, async (connection) => {
+      if (connection.closed || closing) return;
+      const result = await callAdapter(() => checkAccess(connection.actor, roomId), config.timing.adapterTimeoutMs);
+      if (!result.ok || result.value !== true || connection.closed || closing) return;
+      connection.socket.emit(eventName, { roomId, messageId, sequence });
+      emitted += 1;
+    });
+    return emitted;
+  };
+
   const notifyKeysChanged = async (conversationId: string): Promise<number> => {
     const authorizer = config.authorizer;
     const currentKeyEpoch = authorizer?.currentKeyEpoch?.bind(authorizer);
@@ -430,14 +464,35 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
       return;
     }
     if (!connection.user.conversations.has(body.conversationId)) return;
-    if (!config.securityPolicy?.evaluateEvent) {
+    if (!config.securityPolicy?.evaluateEvent && !config.authorizer?.isGroupConversation) {
       typing.handle(connection, body.conversationId, isTyping);
       return;
     }
     // Keep start/stop ordering while an asynchronous policy decides.
     connection.typingChain = connection.typingChain.then(async () => {
       const decision = await gate.evaluate(connection, event, parts.body, { conversationId: body.conversationId });
-      if (decision === 'allow') typing.handle(connection, body.conversationId, isTyping);
+      if (decision !== 'allow' || connection.closed) return;
+      const classify = config.authorizer?.isGroupConversation?.bind(config.authorizer);
+      const scope = classify ? await callAdapter(() => classify(connection.actor, body.conversationId), timing.adapterTimeoutMs) : null;
+      if (scope && !scope.ok) return;
+      if (!scope?.value) {
+        // DATA rechecks cached direct grants too, including a block or revocation
+        // that committed while the event was being processed.
+        if (!classify || await mayReceive(config, connection, body.conversationId)) typing.handle(connection, body.conversationId, isTyping);
+        return;
+      }
+      if (!(await mayReceive(config, connection, body.conversationId))) return;
+      const subscribed = nsp.adapter.rooms.get(conversationRoom(body.conversationId));
+      if (!subscribed) return;
+      const payload = { conversationId: body.conversationId, userId: connection.actor.userId,
+        displayName: connection.actor.displayName, isTyping, timestamp: clock.next(JSON.stringify(['typing', body.conversationId, connection.actor.userId])) };
+      await forEachLimited([...subscribed], 8, async id => {
+        const target = registry.connection(id);
+        if (!target || target.actor.userId === connection.actor.userId ||
+          registry.isBlockedPair(connection.actor.userId, target.actor.userId) ||
+          !(await mayReceive(config, target, body.conversationId)) || connection.closed || closing) return;
+        target.socket.volatile.emit(SERVER_EVENTS.typingUpdate, payload);
+      });
     });
   };
 
@@ -690,6 +745,11 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
       return recipients;
     },
     refreshAllAccess,
+    notifyGroupPreferencesUpdated(conversationId) {
+      if (!isIdentifier(conversationId)) invalidArgument('conversationId');
+      return notifyAuthorizedMetadata(conversationId, SERVER_EVENTS.conversationUpdated,
+        { conversationId, updatedAt: clock.next(JSON.stringify(['conversation', conversationId])) });
+    },
     notifyKeysChanged(conversationId) {
       if (!isIdentifier(conversationId)) invalidArgument('conversationId');
       return notifyKeysChanged(conversationId);
@@ -709,6 +769,120 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
     async notifyReactionsChanged(conversationId, messageId) {
       if (!isIdentifier(conversationId) || !isIdentifier(messageId)) invalidArgument('message identity');
       return notifyAuthorizedMetadata(conversationId, SERVER_EVENTS.reactionsChanged, { conversationId, messageId });
+    },
+    notifyVoiceRoomMessage(roomId, messageId, sequence) {
+      return notifyVoiceRoomMessageEvent(SERVER_EVENTS.voiceRoomMessageNew, roomId, messageId, sequence);
+    },
+    notifyVoiceRoomMessageEdited(roomId, messageId, sequence) {
+      return notifyVoiceRoomMessageEvent(SERVER_EVENTS.voiceRoomMessageEdited, roomId, messageId, sequence);
+    },
+    notifyVoiceRoomMessageDeleted(roomId, messageId, sequence) {
+      return notifyVoiceRoomMessageEvent(SERVER_EVENTS.voiceRoomMessageDeleted, roomId, messageId, sequence);
+    },
+    async notifyUserProfileUpdated(profile) {
+      if (
+        !isIdentifier(profile.userId) ||
+        !isDisplayName(profile.displayName) ||
+        !VALID_PROFILE_AVATARS.has(profile.avatar) ||
+        (profile.avatarUrl !== null && !VALID_AVATAR_PATH.test(profile.avatarUrl))
+      ) {
+        invalidArgument('user profile');
+      }
+      if (closing) return 0;
+      const nowMs = clock.nowMs();
+      const payload: UserProfileUpdatedEvent = {
+        userId: profile.userId,
+        displayName: profile.displayName,
+        avatar: profile.avatar,
+        avatarUrl: profile.avatarUrl,
+      };
+      const eligible: Connection[] = [];
+      const candidateIds = new Set<string>();
+      for (const connection of registry.allConnections()) {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= nowMs) continue;
+        if (connection.actor.userId !== profile.userId && registry.isBlockedPair(profile.userId, connection.actor.userId)) continue;
+        eligible.push(connection);
+        candidateIds.add(connection.actor.userId);
+      }
+      if (eligible.length === 0) return 0;
+      let allowedIds: ReadonlySet<string> = candidateIds;
+      const filterProfileViewers = config.authorizer?.filterProfileViewers?.bind(config.authorizer);
+      if (filterProfileViewers) {
+        const result = await callAdapter(() => filterProfileViewers(profile.userId, [...candidateIds]), timing.adapterTimeoutMs);
+        if (!result.ok || closing || !Array.isArray(result.value)) {
+          if (!result.ok) safeLog(logger, 'warn', 'realtime.profile_updated.unavailable', { outcome: result.reason });
+          return 0;
+        }
+        allowedIds = new Set(result.value.filter((id): id is string => typeof id === 'string'));
+      }
+      let emitted = 0;
+      for (const connection of eligible) {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= clock.nowMs()) continue;
+        if (connection.actor.userId !== profile.userId && registry.isBlockedPair(profile.userId, connection.actor.userId)) continue;
+        if (!allowedIds.has(connection.actor.userId)) continue;
+        connection.socket.emit(SERVER_EVENTS.userProfileUpdated, payload);
+        emitted += 1;
+      }
+      return emitted;
+    },
+    async notifyVoiceRoomDeleted(roomId) {
+      if (!isIdentifier(roomId)) invalidArgument('roomId');
+      if (closing || !config.authorizer?.canAccessVoiceRoom) return 0;
+      const nowMs = clock.nowMs();
+      let emitted = 0;
+      for (const connection of registry.allConnections()) {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= nowMs) continue;
+        if (isScopedGroupVoiceRoomId(roomId)) {
+          const access = await callAdapter(() => config.authorizer!.canAccessVoiceRoom!(connection.actor, roomId, { includeDeleted: true }), config.timing.adapterTimeoutMs);
+          if (!access.ok || access.value !== true || connection.closed || closing || isSessionRevoked(connection.actor.sessionId)) continue;
+        }
+        connection.socket.emit(SERVER_EVENTS.voiceRoomDeleted, { roomId });
+        emitted += 1;
+      }
+      return emitted;
+    },
+    async notifyVoiceRoomCatalogChanged(roomId) {
+      if (!isScopedGroupVoiceRoomId(roomId)) return 0;
+      const check = config.authorizer?.canAccessVoiceRoom?.bind(config.authorizer);
+      if (!check || closing) return 0;
+      let emitted = 0;
+      await forEachLimited([...registry.allConnections()], 8, async connection => {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= clock.nowMs()) return;
+        const access = await callAdapter(() => check(connection.actor, roomId), config.timing.adapterTimeoutMs);
+        if (!access.ok || access.value !== true || connection.closed || closing || isSessionRevoked(connection.actor.sessionId)) return;
+        connection.socket.emit(SERVER_EVENTS.voiceRoomCatalogChanged, { roomId });
+        emitted++;
+      });
+      return emitted;
+    },
+    async notifyVoiceRoomPresence(presenceSnapshot) {
+      if (closing) return 0;
+      const canAccess = config.authorizer?.canAccessVoiceRoom?.bind(config.authorizer);
+      const stamp = presenceSnapshot.version ? { version: presenceSnapshot.version } : {};
+      const nowMs = clock.nowMs();
+      let emitted = 0;
+      for (const connection of registry.allConnections()) {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= nowMs) continue;
+        if (presenceSnapshot.status !== 'available') {
+          connection.socket.emit(SERVER_EVENTS.voiceRoomPresence, { status: 'unavailable', rooms: {}, ...stamp });
+          emitted += 1;
+          continue;
+        }
+        const viewerId = connection.actor.userId;
+        const rooms: Record<string, { readonly count: number; readonly participants: VoiceRoomPresenceEvent['rooms'][string]['participants'] }> = {};
+        for (const [roomId, entry] of Object.entries(presenceSnapshot.rooms)) {
+          if (!isIdentifier(roomId) || !canAccess) continue;
+          const access = await callAdapter(() => canAccess(connection.actor, roomId), timing.adapterTimeoutMs);
+          if (!access.ok || access.value !== true) continue;
+          const participants = entry.participants.filter((person) =>
+            !person.userId || person.userId === viewerId || !registry.isBlockedPair(viewerId, person.userId));
+          rooms[roomId] = { count: participants.length, participants };
+        }
+        if (closing || connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= clock.nowMs()) continue;
+        connection.socket.emit(SERVER_EVENTS.voiceRoomPresence, { status: 'available', rooms, ...stamp });
+        emitted += 1;
+      }
+      return emitted;
     },
     getStats() {
       let conversationRooms = 0;

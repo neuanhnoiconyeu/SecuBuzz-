@@ -10,7 +10,7 @@ let previousTitle: string, icons: HTMLLinkElement[], originals: string[];
 beforeEach(() => {
   previousTitle = document.title; document.title = BRAND_NAME;
   icons = [
-    '<link rel="icon" href="/branding/favicon.svg" type="image/svg+xml" sizes="any">',
+    '<link rel="icon" href="/branding/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">',
     '<link rel="icon" href="/branding/favicon-32.png" type="image/png" sizes="32x32">',
     '<link rel="shortcut icon" href="/branding/favicon-32.png">',
     '<link rel="apple-touch-icon" href="/branding/apple-touch-icon.png" sizes="180x180">',

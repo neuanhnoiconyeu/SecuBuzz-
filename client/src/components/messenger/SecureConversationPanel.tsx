@@ -28,10 +28,15 @@ import { ActivityToast } from './ActivityToast';
 import { useDirectCalls } from '@/components/calls/DirectCallsRuntime';
 import { ReplyPreview } from './ReplyPreview';
 import {MAX_MESSAGE_EDITS} from '../../../../shared/messageRevisions';
-import { ForwardDialog } from './ForwardDialog';
+import { ForwardDialog, type ForwardTarget } from './ForwardDialog';
+import { GroupMessagingSession } from '@/groups/groupSession';
+import { RemoteGroupsService } from '@/groups/remoteGroupsService';
 import { AttachmentDownloadLink } from './AttachmentDownloadLink';
-import { conversationName, mergePinnedRows, presentConnection, presentConversations, presentMessages, presentSendState } from './authenticatedChatPresentation';
+import { conversationName, mergePinnedRows, mergeSharedNicknameTimeline, presentConnection, presentConversations, presentMessages, presentSendState } from './authenticatedChatPresentation';
 import { getConversationTheme, type ConversationThemeId } from '../../../../shared/conversationThemes';
+import { notifyViewerNicknamesChanged } from '@/voice/viewerVoiceNames';
+import { useSharedNicknameEvents } from './useSharedNicknameEvents';
+import { useOptimisticText } from './useOptimisticText';
 import styles from './SecureConversationPanel.module.css';
 
 const emptyLive: SecureLiveState = { connection: 'offline', conversations: [], rows: {}, cursors: {}, unread: {}, typing: {}, presence: {}, receipts: {}, keyVersions: {}, errors: {}, synchronized: 0 };
@@ -78,6 +83,8 @@ export function SecureConversationPanel({ session, live, active = true, selected
   const reactions=live?.reactions??(localReactions?.session===session?localReactions.store:undefined);
   const reactionState=useSyncExternalStore(reactions?.subscribe??noSubscription,reactions?.getSnapshot??emptyReactionSnapshot,emptyReactionSnapshot);
   const actorId = session.api.session.actor.id;
+  const nicknameEvents = useSharedNicknameEvents(session.api.session, selectedId,
+    selected?.participants.map(participant => participant.id).sort().join('|') ?? '');
   const sendBuzz = useCallback((cid: string) => live!.buzz(cid), [live]);
   const localBuzz = useConversationBuzz(buzzController ? undefined : liveState.buzz, active, !buzzController && live ? sendBuzz : undefined);
   const buzz = buzzController ?? localBuzz;
@@ -121,21 +128,33 @@ export function SecureConversationPanel({ session, live, active = true, selected
   const cursor = live && selectedId ? liveState.cursors[selectedId] : localCursor;
   const [mode, setMode] = useState<'live' | 'rest'>(live ? 'live' : 'rest'), [sendState, setSendState] = useState('');
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const optimistic = useOptimisticText();
   const [replies, setReplies] = useState<Record<string, EncryptedReplyReference>>({});
   const pendingReplies = useRef<Record<string, EncryptedReplyReference | undefined>>({});
   const [forwardSource, setForwardSource] = useState<{ id: string; conversationId: string } | null>(null);
+  const [groupForwardTargets, setGroupForwardTargets] = useState<ForwardTarget[]>([]);
+  const groupForwardScope = useRef(groupForwardTargets);
+  groupForwardScope.current = groupForwardTargets;
   const [forwardBusy, setForwardBusy] = useState(false);
   const [prefSaving, setPrefSaving] = useState(false);
   const [prefError, setPrefError] = useState<string | null>(null);
+  const nicknameOperation = useRef<{ signature: string; id: string } | null>(null);
   const savePreferences = async (patch: { themeId?: ConversationThemeId; nicknames?: Record<string, string | null> }): Promise<boolean> => {
     if (!selectedId || !authorized || prefSaving) return false;
     setPrefSaving(true);
     setPrefError(null);
     try {
-      const updated = await session.api.updatePreferences(selectedId, patch);
+      let request: typeof patch & { operationId?: string } = patch;
+      if (patch.nicknames) {
+        const signature = JSON.stringify([session.api.session.actor.id, selectedId, Object.entries(patch.nicknames).sort(([a], [b]) => a.localeCompare(b))]);
+        if (nicknameOperation.current?.signature !== signature) nicknameOperation.current = { signature, id: crypto.randomUUID() };
+        request = { ...patch, operationId: nicknameOperation.current.id };
+      }
+      const updated = await session.api.updatePreferences(selectedId, request);
       if (!alive.current) return false;
       if (live) live.applyConversation(updated);
       else setConversations(prev => prev.map(c => c.id === updated.id ? updated : c));
+      if (patch.nicknames) { nicknameOperation.current = null; notifyViewerNicknamesChanged(session.api.session.actor.id); }
       return true;
     } catch (e) {
       if (alive.current) setPrefError(safeApiMessage(e, 'Could not save conversation settings. Try again.'));
@@ -145,8 +164,20 @@ export function SecureConversationPanel({ session, live, active = true, selected
     }
   };
   useEffect(() => { setPrefError(null); }, [selectedId]);
-  const forwarding = useMemo(() => new AuthenticatedForwarding(session, live), [session, live]);
+  const forwarding = useMemo(() => new AuthenticatedForwarding(session, live, {
+    session: new GroupMessagingSession(session, session.api.session),
+    includes: id => groupForwardScope.current.some(group => group.id === id),
+  }), [session, live]);
   useEffect(() => () => forwarding.dispose(), [forwarding]);
+  useEffect(() => {
+    if (!forwardSource) return;
+    let current = true;
+    const groupService = new RemoteGroupsService(session.api.session);
+    void groupService.featureStatus().then(status => status.groupMessaging ? groupService.list() : null).then(list => {
+      if (current) setGroupForwardTargets(list?.items.filter(group => !group.archived).map(group => ({ id: group.id, displayName: group.name })) ?? []);
+    }).catch(() => { if (current) setGroupForwardTargets([]); });
+    return () => { current = false; };
+  }, [forwardSource, session]);
   const draft = selectedId ? drafts[selectedId] ?? '' : '';
   const [readyId, setReadyId] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const ready = Boolean(selectedId && readyId === selectedId && deviceReady && !revoked && authorized);
@@ -241,30 +272,51 @@ export function SecureConversationPanel({ session, live, active = true, selected
     sending.current = true; const cid = selectedId, submittedDraft = draft, version = sequence.current, reply = replies[selectedId];
     const transport = live && mode === 'live' && !live.transport.connected ? 'rest' : mode;
     setSendingId(cid); setBusy(true); setError('');
-    const progress = (value: string) => { if (alive.current && version === sequence.current) setSendState(value); };
+    const optimisticId = files.length || voice ? undefined : optimistic.begin(cid, actorId, displayName, content);
+    let acknowledged = false;
+    const progress = (value: string) => {
+      if (value === 'Persisted — delivery pending') {
+        acknowledged = true;
+        if (alive.current && optimisticId) optimistic.settle(optimisticId, 'sent');
+      }
+      if (alive.current && version === sequence.current) setSendState(value);
+    };
     let accepted = false;
     try {
       const allFiles=voice?.attachment?[...files,voice.attachment]:files;
       const batch=allFiles.length?await attachmentSession.seal(allFiles):null;
       const encoded = encodeAuthenticatedContent({ text: content, ...(reply ? { reply } : {}),...(batch?{attachments:batch.manifests}:{}),
         ...(voice?.attachment?{voice:{v:1 as const,attachmentId:voice.attachment.id,durationSeconds:voice.durationSeconds}}:{}) });
-      if(batch){
-        if(live)await live.send(cid,displayName,encoded,transport,progress,batch.messageId);else await session.send(cid,displayName,encoded,undefined,progress,batch.messageId);
-        attachmentSession.accepted(batch.messageId);
-      }else if (live) await live.send(cid, displayName, encoded, transport, progress); else await session.send(cid, displayName, encoded, undefined, progress);
+      const messageId = batch?.messageId ?? optimisticId;
+      const stored = live ? await live.send(cid, displayName, encoded, transport, progress, messageId)
+        : await session.send(cid, displayName, encoded, undefined, progress, messageId);
+      if (batch) attachmentSession.accepted(batch.messageId);
       accepted = true;
-      if (alive.current) clearReply(cid, reply);
-      if (alive.current) setDrafts(previous => previous[cid] === submittedDraft ? { ...previous, [cid]: '' } : previous);
+      if (alive.current) {
+        if (!live && version === sequence.current) setRows(previous => mergeSecureRows(previous, [{
+          message: stored, text: stored.state === 'active' ? encoded : null, error: null,
+        }]));
+        if (!live) optimistic.discard(cid);
+        clearReply(cid, reply);
+        setDrafts(previous => previous[cid] === submittedDraft ? { ...previous, [cid]: '' } : previous);
+      }
       if (alive.current && version === sequence.current) setSendState('Persisted — delivery pending');
     } catch (e) {
       pendingDrafts.current[cid] = submittedDraft;
       pendingReplies.current[cid] = reply;
+      if (alive.current && optimisticId) {
+        if (!acknowledged) optimistic.settle(optimisticId, 'failed');
+        setDrafts(previous => previous[cid] ? previous : { ...previous, [cid]: submittedDraft });
+      }
       if (alive.current && version === sequence.current) { setError(e instanceof SocketFailure ? e.message : securityMessage(e)); setSendState('Message not confirmed. Your draft is preserved.'); setReadyId(null); setKeyReview(session.getKeyReview(cid)); }
     } finally {
       sending.current = false; if (alive.current) setSendingId(null);
       if (alive.current && version === sequence.current) {
-        try { if (live) await live.sync(cid); const history = live ? null : await session.history(cid), outstanding = await session.pending(cid);
-          if (alive.current && version === sequence.current) { if (history) { setRows(mergeSecureRows(rows, history.items)); if (!rows.length) setCursor(history.nextCursor); } setPending(Boolean(outstanding)); }
+        try {
+          if (!accepted) {
+            const outstanding = await session.pending(cid);
+            if (alive.current && version === sequence.current) setPending(Boolean(outstanding));
+          }
         } catch { /* Preserve the visible error and explicit reconciliation path. */ }
         if (alive.current && version === sequence.current) setBusy(false);
       }
@@ -341,6 +393,8 @@ export function SecureConversationPanel({ session, live, active = true, selected
       if (nick) msg.senderName = nick;
     }
   }
+  const timelineMessages = authorized && selectedId ? optimistic.merge(mergeSharedNicknameTimeline(presented.messages, nicknameEvents.messages, rows), selectedId)
+    : mergeSharedNicknameTimeline(presented.messages, nicknameEvents.messages, rows);
   const sharedFiles = presented.messages.flatMap(message => (message.attachments ?? []).filter(attachment => !attachment.storage).map(attachment => ({ message, attachment })));
   const pinnedIds = new Set((selectedId ? pinState.collections[selectedId]?.items : undefined)?.map(pin => pin.message.id) ?? []);
   for (const message of presented.messages) if (!message.isDeleted && pinnedIds.has(message.id)) message.isPinned = true;
@@ -365,7 +419,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
   const reply = selectedId ? replies[selectedId] : undefined;
   const replyOriginal = reply && presented.messages.find(m => m.id === reply.messageId && m.senderId === reply.senderId && !m.isDeleted && presented.verifiedIds.has(m.id));
   const forwardMessage = forwardSource && presented.messages.find(m => m.id === forwardSource.id && m.conversationId === forwardSource.conversationId && !m.isDeleted && presented.verifiedIds.has(m.id));
-  const forwardTargets = conversations.filter(c => c.type === 'direct' && c.interactionAllowed && c.participants.length === 2 && c.participants.some(p => p.id === actorId)).map(c => ({ id: c.id, displayName: conversationName(c, actorId) }));
+  const forwardTargets = [...conversations.filter(c => c.type === 'direct' && c.interactionAllowed && c.participants.length === 2 && c.participants.some(p => p.id === actorId)).map(c => ({ id: c.id, displayName: conversationName(c, actorId) })), ...groupForwardTargets];
   const chooseReply = (message: ChatMessage) => {
     if (selectedId && presented.verifiedIds.has(message.id) && !message.isDeleted) {
       setReplies(previous => ({ ...previous, [selectedId]: { messageId: message.id, senderId: message.senderId } }));
@@ -459,6 +513,8 @@ export function SecureConversationPanel({ session, live, active = true, selected
           {...(selectedId&&peer?{callTarget:{conversationId:selectedId,peer:{id:peer.id,name,...(peer.avatarUrl?{avatarUrl:peer.avatarUrl}:{})}}}:{})}
           {...(presence && presence !== 'unknown' ? { presence } : {})}
           {...(selected ? { customization: {
+            viewerId: actorId, conversationId: selected.id,
+            updatedAt: selected.updatedAt,
             themeId: selected.themeId ?? 'default',
             participants: selected.participants.map(p => ({ id: p.id, displayName: p.displayName, username: p.username, ...(selected.nicknames?.[p.id] ? { nickname: selected.nicknames[p.id] } : {}) })),
             canEdit: authorized,
@@ -486,6 +542,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
             {onOpenFriends && <Button size="sm" variant="outline" onClick={onOpenFriends}>Manage friendship</Button>}
           </div>}
           {localHidden.unavailable && <p role="status" className={styles.notice}>Local Delete for Me preferences could not be loaded. Allow browser storage to keep messages hidden on this device.</p>}
+          {nicknameEvents.error && <p role="status" className={styles.notice}>Nickname change history is temporarily unavailable. Refresh to retry.</p>}
           {localDeleteError && <p role="alert" className={styles.warning}>{localDeleteError}</p>}
           {unsendError && <p role="alert" className={styles.warning}>{unsendError}</p>}
           {selectedId && pinState.errors[selectedId] && <p role="alert" className={styles.warning}>{pinState.errors[selectedId]}</p>}
@@ -494,7 +551,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
             <p>Some earlier messages cannot be decrypted in this browser. Use the original browser profile if it still has their keys. Enrolling another device does not recover earlier messages. New messages can still work once your current device and contact keys are verified.</p>
           </div>}
           {cursor && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void older()}>Load older messages</Button>}
-          <MessageList key={selectedId} messages={presented.messages} callEvents={callEvents} emptyState={emptyState} verifiedMessageIds={presented.verifiedIds} currentUserId={actorId}
+          <MessageList key={selectedId} messages={historyLoaded ? timelineMessages : presented.messages} callEvents={callEvents} emptyState={emptyState} verifiedMessageIds={presented.verifiedIds} currentUserId={actorId}
             currentUserName={actorDisplay} active={visible} transportMode="realtime" capabilities={chatCapabilities}
             canForwardMessage={canForwardAuthenticatedMessage}
             canEditMessage={ready&&!busy&&!revoked}
@@ -518,6 +575,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
           </details>}
           {liveState.typing[selectedId]?.isTyping && <p role="status" className={styles.typing}>{liveState.typing[selectedId]?.displayName} is typing…</p>}
           {pending && <div className={styles.notice}><p>A message is awaiting confirmation. Retrying preserves its encrypted bytes and ID.</p><Button disabled={busy || revoked || !authorized} onClick={() => void retry()}>Reconcile or retry pending message</Button></div>}
+          {calls?.mediaRestriction && <p role="status" className={styles.notice}>{calls.mediaRestriction}</p>}
           {reply && <ReplyPreview message={replyOriginal || { senderName: 'a message', content: 'Original message unavailable.' }} onCancel={() => { if (selectedId) setReplies(previous => { const next = { ...previous }; delete next[selectedId]; return next; }); }} />}
           {attachmentError&&<p role="status" className={styles.notice}>{attachmentError}</p>}
           <MessageComposer key={`composer:${selectedId}:${composerRevision}`} conversationName={name} messageCount={presented.messages.length}
@@ -529,6 +587,7 @@ export function SecureConversationPanel({ session, live, active = true, selected
             {...(drop.files?{droppedFiles:drop.files}:{})}
             onTypingActivity={() => { if (selectedId) live?.typing(selectedId); }} onTypingStop={() => live?.stopTyping()}
             quickEmoji={getConversationTheme(selected?.themeId).quickEmoji}
+            clearTextWhileSending
             onSend={(text, extras) => send(text,extras?.attachments,extras?.voice)} />
           {sendState && <p role="status" aria-label="Send state" className={sendState === 'Persisted — delivery pending' ? 'sr-only' : styles.sendState}>{presentSendState(sendState)}</p>}
         </> : <div className={styles.empty}><span className="al3-empty-mascot al3-empty-mascot--panel" aria-hidden="true" /><h2 className="display-heading display-heading--empty">Your people, your conversations</h2><p>Choose a chat or message someone from Friends.</p>{onOpenFriends && <Button onClick={onOpenFriends}>Find your friends</Button>}</div>}

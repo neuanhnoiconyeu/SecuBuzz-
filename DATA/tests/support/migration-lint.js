@@ -322,9 +322,14 @@ function lintFileNames(names) {
     return { names: matching, violations };
 }
 
-function lintDirectory(directory = MIGRATIONS_DIRECTORY) {
+function lintDirectory(directory = MIGRATIONS_DIRECTORY, selectedNames = null) {
     if (typeof directory !== 'string') throw new TypeError('lintDirectory needs a directory path');
-    const entries = fs.readdirSync(directory, { withFileTypes: true })
+    if (selectedNames !== null && (!Array.isArray(selectedNames) || new Set(selectedNames).size !== selectedNames.length))
+        throw new TypeError('lintDirectory needs distinct selected names');
+    const allEntries = fs.readdirSync(directory, { withFileTypes: true });
+    if (selectedNames !== null && selectedNames.some(name => !allEntries.some(entry => entry.name === name)))
+        throw new Error('selected migration file missing');
+    const entries = allEntries.filter(entry => selectedNames === null || selectedNames.includes(entry.name))
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const naming = lintFileNames(entries.map(entry => entry.name));
     const violations = [...naming.violations];

@@ -1,4 +1,5 @@
 # SecuBuzz competition deployment (fast-track)
+> **Deployment target changed (REL-02).** The owner selected a self-hosted Cloudflare Tunnel. Use [cloudflare-tunnel-deployment.md](cloudflare-tunnel-deployment.md) for setup, backups and operations. Railway sections 1, 3 (Edge Rules) and the Railway variables are superseded. Application variables, feature gates, the access model, provider notes and the validation list below still apply.
 
 Status: deployment preparation only. No public deployment, paid resource, or provider activation is performed by this document.
 
@@ -35,6 +36,7 @@ NEXT_PUBLIC_ATTACHMENT_API_READY=false
 NEXT_PUBLIC_LIVEKIT_ENABLED=false
 NEXT_PUBLIC_DIRECT_CALLS_ENABLED=false
 NEXT_PUBLIC_VOICE_ROOMS_ENABLED=false
+NEXT_PUBLIC_LEGACY_VOICE_ROOMS_ENABLED=false
 NEXT_PUBLIC_LIVEKIT_URL=
 NEXT_PUBLIC_AI_REMOTE_READY=false
 ```
@@ -63,6 +65,7 @@ GROUP_MESSAGING_ENABLED=false
 ATTACHMENTS_API_ENABLED=false
 AI_REMOTE_ENABLED=false
 LIVEKIT_ENABLED=false
+LEGACY_VOICE_ROOMS_ENABLED=false
 ```
 
 `docker/submission.env.example` is the source of truth for placeholders.
@@ -231,3 +234,13 @@ Do not rerun the full historical regression suite. After deployment:
 - Group Messaging remains blocked by OP-10/SR004/Gate_Record.
 - Keep restricted-local acceptance evidence distinct from public-production acceptance.
 - No historical database upload or restoration.
+
+## Brand identity (SecuBuzz)
+
+Official product: **SecuBuzz**; user-facing ambient design: **SecuBuzz Ambient**. Primary wordmark:
+**SECUBUZZ** (Bungee) with Space Grotesk body copy. The product mark/mascot is the **original purple
+ghost-with-headphones artwork** (`client/public/afterlife/ghost-mascot.png`), restored exactly as
+authored; the favicon (ICO + 16/32 PNG) and Apple touch icon use this same ghost artwork, resized
+onto transparent squares. No new logo concepts are included. Assets: `client/public/branding`; rationale:
+`docs/brand-identity.md`. Internal `afterlife` identifiers are preserved; visible AFTERLIFE
+branding is not restored.

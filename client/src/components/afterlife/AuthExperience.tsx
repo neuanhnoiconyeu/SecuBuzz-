@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { ChevronDown, MessageCircle, ShieldCheck, Users } from 'lucide-react';
 import { AppearanceSelector } from '@/components/appearance/AppearanceSelector';
+import { SecuBuzzLogo } from '@/components/branding';
 import { AfterlifeScene } from './AfterlifeUI';
 import { Reveal } from './AfterlifeMotion';
 
@@ -41,14 +42,11 @@ export function AuthExperience({ children, compact = false }: { children: ReactN
               {compact ? (
                 <span className="al3-rail-brand al3-auth__compact-mark" aria-hidden="true" />
               ) : (
-                <picture className="al3-wordmark">
-                  <source type="image/webp" srcSet="/afterlife/afterlife-wordmark-display.webp" />
-                  <img src="/afterlife/afterlife-wordmark.png" alt="SecuBuzz Afterlife V3" width={2172} height={724} decoding="async" />
-                </picture>
+                <SecuBuzzLogo variant="full" size="lg" className="al3-auth__logo" decorative label="SecuBuzz" />
               )}
             </div>
 
-            <p className="al3-eyebrow">SecuBuzz &middot; Afterlife V3</p>
+            <p className="al3-eyebrow">SecuBuzz &middot; Secure Messenger</p>
             <h1 id="al3-brand-title" className="al3-auth__title display-heading">Where secrets never die.</h1>
             <p className="al3-auth__tagline">
               A familiar messenger for the quiet hours. Encrypted conversations, a little chrome,

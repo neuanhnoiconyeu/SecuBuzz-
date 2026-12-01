@@ -3,10 +3,12 @@ import { securityMessage } from '@/security/e2ee/api';
 import { E2eeError, type DirectConversation, type EnvelopeV2, type StoredMessage } from '@/security/e2ee/model';
 import { SecureMessagingSession, type DecryptedRow, type SendProgress } from '@/security/e2ee/session';
 import { AuthenticatedSocketIoClient, type LiveConnection } from './AuthenticatedSocketIoClient';
-import { SocketFailure, type PresenceUpdate, type Receipt, type TypingUpdate } from './authenticatedProtocol';
+import { SocketFailure, type PresenceUpdate, type Receipt, type TypingUpdate, type UserProfileUpdated } from './authenticatedProtocol';
 import { AuthenticatedPins } from '@/messaging/authenticatedPins';
 import { AuthenticatedReactions } from '@/messaging/authenticatedReactions';
+import { notifyViewerNicknamesChanged } from '@/voice/viewerVoiceNames';
 import type { BuzzEvent } from '../../../shared/buzz';
+import { measureMessageStage } from '@/messaging/messageTiming';
 
 export interface SecureLiveState {
   buzz?: BuzzEvent;
@@ -56,6 +58,8 @@ export class SecureRealtimeWorkspace {
   private editHints = new Map<string,Set<string>>();
   private refreshLoaded = new Set<string>();
   private refreshing: Promise<void> | undefined;
+  private refreshQueued = false;
+  private profileRevision = 0;
   private readDone = new Set<string>();
   private readInFlight = new Set<string>();
   private liveSeen = new Set<string>();
@@ -82,7 +86,7 @@ export class SecureRealtimeWorkspace {
       },
       receipt: e => this.observeReceipt(e), typing: e => this.observeTyping(e), presence: e => this.observePresence(e),
       buzz: event => { if (this.allowed(event.conversationId)) this.update({ buzz: event }); },
-      updated: () => { void this.refresh().catch(e => this.fail('', e)); },
+      updated: () => { void this.refresh().catch(e => this.fail('', e)); notifyViewerNicknamesChanged(this.session.api.session.actor.id); },
       deleted: event => {
         if (!this.allowed(event.conversationId)) return;
         const hints = this.deletionHints.get(event.conversationId) ?? new Set<string>();
@@ -100,6 +104,7 @@ export class SecureRealtimeWorkspace {
       pins: event => { if (this.allowed(event.conversationId)) void this.pins.refresh(event.conversationId).catch(() => {}); },
       reactions: event => { if (this.allowed(event.conversationId)) void this.reactions.refresh(event.conversationId).catch(() => {}); },
     }, origin, factory);
+    this.transport.profiles.subscribe((event) => this.applyProfileUpdate(event));
   }
   getSnapshot = (): SecureLiveState => this.state;
   clearError(cid: string): void {
@@ -132,35 +137,62 @@ export class SecureRealtimeWorkspace {
     if (!exists) return;
     this.update({ conversations: this.state.conversations.map(c => c.id === updated.id ? updated : c) });
   }
+  private applyProfileUpdate(event: UserProfileUpdated): void {
+    if (!this.active) return;
+    this.profileRevision += 1;
+    let changed = false;
+    const conversations = this.state.conversations.map((conv) => {
+      if (!conv.participants.some((p) => p.id === event.userId)) return conv;
+      changed = true;
+      return {
+        ...conv,
+        participants: conv.participants.map((p) => (
+          p.id === event.userId
+            ? { ...p, displayName: event.displayName, avatar: event.avatar, avatarUrl: event.avatarUrl }
+            : p
+        )),
+      };
+    });
+    if (changed) this.update({ conversations });
+  }
   refresh(): Promise<void> {
-    if (this.refreshing) return this.refreshing;
+    if (this.refreshing) {
+      this.refreshQueued = true;
+      return this.refreshing;
+    }
     const run = async () => {
-      const conversations: DirectConversation[] = []; let cursor: string | undefined;
-      for (let page = 0; page < 40; page++) {
-        const result = await this.session.api.conversations(cursor); if (!this.active) return;
-        conversations.push(...result.items); if (!result.nextCursor) { cursor = undefined; break; } cursor = result.nextCursor;
-      }
-      if (cursor) throw new ApiError('resource_limit');
-      const authorized = new Set(conversations.filter(c => c.interactionAllowed).map(c => c.id));
-      const readable = new Set(conversations.map(c => c.id));
-      const readOnlyAdded = conversations.filter(c => !c.interactionAllowed && !this.state.conversations.some(old => old.id === c.id));
-      const added = conversations.some(c => c.interactionAllowed && !this.state.conversations.some(old => old.id === c.id && old.interactionAllowed));
-      for (const c of this.state.conversations) if (!readable.has(c.id) || c.interactionAllowed !== authorized.has(c.id)) {
-        this.accessVersions.set(c.id, this.accessVersion(c.id) + 1);
-        this.deletionHints.delete(c.id);this.editHints.delete(c.id); this.refreshLoaded.delete(c.id);
-      }
-      const retain = <T,>(entries: Record<string, T>, scopes = authorized) => Object.fromEntries(Object.entries(entries).filter(([id]) => scopes.has(id)));
-      const receipts = Object.fromEntries(Object.entries(this.state.receipts).filter(([, r]) => authorized.has(r.conversationId)));
-      const peers = new Set(conversations.filter(c => c.interactionAllowed).flatMap(c => c.participants.map(p => p.id)));
-      this.pins.authorize(conversations);
-      this.reactions.authorize(conversations);
-      this.update({ conversations, rows: retain(this.state.rows, readable), cursors: retain(this.state.cursors, readable), unread: retain(this.state.unread),
-        typing: retain(this.state.typing), receipts, presence: Object.fromEntries(Object.entries(this.state.presence).filter(([id]) => peers.has(id))) });
-      this.transport.setScopes(conversations);
-      // A newly granted room has no client join event. A new handshake provides the room-ready
-      // barrier; the following reconciliation includes anything sent during this transition.
-      if (added && this.transport.connected) this.transport.refreshRooms();
-      for (const c of readOnlyAdded) void this.sync(c.id).catch(() => {});
+      do {
+        this.refreshQueued = false;
+        const profileRevision = this.profileRevision;
+        const conversations: DirectConversation[] = []; let cursor: string | undefined;
+        for (let page = 0; page < 40; page++) {
+          const result = await this.session.api.conversations(cursor); if (!this.active) return;
+          conversations.push(...result.items); if (!result.nextCursor) { cursor = undefined; break; } cursor = result.nextCursor;
+        }
+        if (cursor) throw new ApiError('resource_limit');
+        // A response begun before a profile event must not replace its confirmed avatar.
+        if (profileRevision !== this.profileRevision) { this.refreshQueued = true; continue; }
+        const authorized = new Set(conversations.filter(c => c.interactionAllowed).map(c => c.id));
+        const readable = new Set(conversations.map(c => c.id));
+        const readOnlyAdded = conversations.filter(c => !c.interactionAllowed && !this.state.conversations.some(old => old.id === c.id));
+        const added = conversations.some(c => c.interactionAllowed && !this.state.conversations.some(old => old.id === c.id && old.interactionAllowed));
+        for (const c of this.state.conversations) if (!readable.has(c.id) || c.interactionAllowed !== authorized.has(c.id)) {
+          this.accessVersions.set(c.id, this.accessVersion(c.id) + 1);
+          this.deletionHints.delete(c.id);this.editHints.delete(c.id); this.refreshLoaded.delete(c.id);
+        }
+        const retain = <T,>(entries: Record<string, T>, scopes = authorized) => Object.fromEntries(Object.entries(entries).filter(([id]) => scopes.has(id)));
+        const receipts = Object.fromEntries(Object.entries(this.state.receipts).filter(([, r]) => authorized.has(r.conversationId)));
+        const peers = new Set(conversations.filter(c => c.interactionAllowed).flatMap(c => c.participants.map(p => p.id)));
+        this.pins.authorize(conversations);
+        this.reactions.authorize(conversations);
+        this.update({ conversations, rows: retain(this.state.rows, readable), cursors: retain(this.state.cursors, readable), unread: retain(this.state.unread),
+          typing: retain(this.state.typing), receipts, presence: Object.fromEntries(Object.entries(this.state.presence).filter(([id]) => peers.has(id))) });
+        this.transport.setScopes(conversations);
+        // A newly granted room has no client join event. A new handshake provides the room-ready
+        // barrier; the following reconciliation includes anything sent during this transition.
+        if (added && this.transport.connected) this.transport.refreshRooms();
+        for (const c of readOnlyAdded) void this.sync(c.id).catch(() => {});
+      } while (this.refreshQueued && this.active);
     };
     this.refreshing = run().finally(() => { this.refreshing = undefined; }); return this.refreshing;
   }
@@ -224,6 +256,7 @@ export class SecureRealtimeWorkspace {
         this.update({ rows: { ...this.state.rows, [cid]: rows }, cursors: { ...this.state.cursors,
           [cid]: Object.prototype.hasOwnProperty.call(this.state.cursors, cid) ? this.state.cursors[cid]! : headCursor },
           unread: { ...this.state.unread, [cid]: unread } });
+        for (const incoming of newPeerRows) measureMessageStage('reconcile-end', incoming.message.id);
         this.markVisibleRead(cid);
       } while (job.dirty && this.active && this.readable(cid));
     };
@@ -254,13 +287,16 @@ export class SecureRealtimeWorkspace {
     const baseline = Object.prototype.hasOwnProperty.call(this.state.rows, cid)
       ? Math.max(0, ...(this.state.rows[cid] ?? []).map(row => row.message.sequence)) : null;
     try {
+      measureMessageStage('receive-decrypt-start', envelope.id);
       await this.session.decryptIncoming(envelope);
+      measureMessageStage('receive-decrypt-end', envelope.id);
       if (!this.active || version !== this.accessVersion(cid) || !this.allowed(cid)) return false;
       const id = key(cid, envelope.id), first = !this.liveSeen.has(id);
       this.liveSeen.add(id); if (this.liveSeen.size > 10000) this.liveSeen.delete(this.liveSeen.values().next().value!);
       if (first && envelope.senderId !== this.session.api.session.actor.id && !(this.selected === cid && this.visible) &&
         !this.state.rows[cid]?.some(r => r.message.id === envelope.id)) this.update({ unread: { ...this.state.unread, [cid]: (this.state.unread[cid] ?? 0) + 1 } });
       await this.sync(cid);
+      measureMessageStage('reconcile-end', envelope.id);
       const found = this.state.rows[cid]?.find(r => r.message.id === envelope.id);
       const accepted = this.active && version === this.accessVersion(cid) && this.allowed(cid) && !!found && found.text !== null &&
         found.message.state === 'active' && wire(found.message as EnvelopeV2) === wire(envelope);
@@ -316,9 +352,14 @@ export class SecureRealtimeWorkspace {
   }
   async send(cid: string, name: string, text: string, mode: 'live' | 'rest', progress: SendProgress,messageId?:string) {
     if (!this.allowed(cid)) throw new ApiError('forbidden'); this.stopTyping();
+    const version = this.accessVersion(cid);
     try {
       const result = messageId ? await this.session.send(cid,name,text,mode==='live'?this.transport.send:undefined,progress,messageId) : await this.session.send(cid, name, text, mode === 'live' ? this.transport.send : undefined, progress);
-      progress('Persisted — delivery pending'); await this.sync(cid).catch(e=>this.fail(cid,e)); return result;
+      progress('Persisted — delivery pending');
+      if (this.active && version === this.accessVersion(cid) && this.allowed(cid)) {
+        void this.sync(cid).catch(() => {});
+      }
+      return result;
     } catch (e) { await this.sendFailure(cid, e); throw e; }
   }
   async retry(cid: string, mode: 'live' | 'rest', progress: SendProgress) {

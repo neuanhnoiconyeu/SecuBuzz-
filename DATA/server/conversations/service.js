@@ -1,4 +1,5 @@
 const { createSocialRepository } = require('../database/socialRepository');
+const { createHash, randomUUID } = require('node:crypto');
 const { createSqliteRateLimiter } = require('../auth/rateLimiter');
 const { AuthError } = require('../auth/errors');
 const v = require('./validation');
@@ -118,10 +119,47 @@ function createConversationService({db,auth,limiter=createSqliteRateLimiter(db)}
             return read(context,actor=>{
                 const rows=conversations.listDirectForUser(actor,pagination);
                 const visible=rows.slice(0,pagination.limit);
-                const nicknameMap=conversations.nicknamesFor(visible.map(row=>row.conversation_id));
                 const last=visible.at(-1);
-                return {items:visible.map(row=>project(row,nicknameMap.get(row.conversation_id) || {},pagination.contractVersion)),nextCursor:rows.length>pagination.limit ? Buffer.from(JSON.stringify({v:1,context:pagination.context,
-                    last:[last.updated_at,last.conversation_id]})).toString('base64url') : null};
+                const nextCursor=rows.length>pagination.limit ? Buffer.from(JSON.stringify({v:1,context:pagination.context,
+                    last:[last.updated_at,last.conversation_id]})).toString('base64url') : null;
+                // Both Messenger and Voice read only the new shared store. Historical rows
+                // remain preserved without silently choosing a prior viewer's alias.
+                if(pagination.voiceLabels){
+                    // Include canonical (null) candidates so a nickname from one DM cannot
+                    // silently win over the same person's unchanged name in another DM.
+                    const nicknameMap=conversations.nicknamesFor(visible.map(row=>row.conversation_id));
+                    const items=visible.flatMap(row=>[row.dm_user_low,row.dm_user_high].map(userId=>({
+                        conversationId:row.conversation_id,userId,nickname:nicknameMap.get(row.conversation_id)?.[userId]??null,
+                    })));
+                    return {viewerId:actor,items,nextCursor};
+                }
+                const nicknameMap=conversations.nicknamesFor(visible.map(row=>row.conversation_id));
+                return {items:visible.map(row=>project(row,nicknameMap.get(row.conversation_id) || {},pagination.contractVersion)),nextCursor};
+            });
+        },
+        nicknameEvents(context,id,input={}) {
+            v.conversationId(id);v.query(input,['limit','cursor']);
+            const limit=input.limit===undefined?50:/^[1-9][0-9]?$/.test(input.limit)?Number(input.limit):0;
+            if(limit<1||limit>50)v.invalid('limit');
+            const scope=createHash('sha256').update(JSON.stringify([context.userId,id,'nickname-events-v1'])).digest('hex');
+            let cursor=null;
+            if(input.cursor!==undefined){
+                if(typeof input.cursor!=='string'||input.cursor.length>512||!/^[A-Za-z0-9_-]+$/.test(input.cursor))v.invalid('cursor');
+                try{cursor=JSON.parse(Buffer.from(input.cursor,'base64url').toString('utf8'));}catch{v.invalid('cursor');}
+                if(!cursor||Object.keys(cursor).sort().join(',')!=='before,highWater,scope'||cursor.scope!==scope||
+                    !Number.isSafeInteger(cursor.before)||cursor.before<1||!Number.isSafeInteger(cursor.highWater)||cursor.highWater<0||
+                    cursor.before>cursor.highWater)v.invalid('cursor');
+            }
+            return read(context,actor=>{
+                authorized(actor,id);
+                const highWater=cursor?.highWater??db.prepare('SELECT coalesce(max(event_seq),0) AS n FROM ConversationNicknameEvents WHERE conversation_id=?').get(id).n;
+                const rows=db.prepare(`SELECT event_id,event_seq,actor_user_id,target_user_id,actor_name,target_name,nickname,created_at
+                    FROM ConversationNicknameEvents WHERE conversation_id=? AND event_seq<=? AND (? IS NULL OR event_seq<?)
+                    ORDER BY event_seq DESC LIMIT ?`).all(id,highWater,cursor?.before??null,cursor?.before??null,limit+1);
+                const items=rows.slice(0,limit).map(row=>({eventId:row.event_id,sequence:row.event_seq,actorId:row.actor_user_id,
+                    targetId:row.target_user_id,actorName:row.actor_name,targetName:row.target_name,nickname:row.nickname,timestamp:row.created_at}));
+                const nextCursor=rows.length>limit?Buffer.from(JSON.stringify({scope,highWater,before:items.at(-1).sequence})).toString('base64url'):null;
+                return {items,nextCursor};
             });
         },
         updatePreferences(context,proof,id,body,input={}) {
@@ -130,15 +168,32 @@ function createConversationService({db,auth,limiter=createSqliteRateLimiter(db)}
                 const patch=v.preferencesPatch(body,capability.participantIds);
                 const at=new Date(auth.now()).toISOString();
                 if(patch.themeId!==undefined)conversations.setTheme(id,patch.themeId,context.userId,at);
+                let nicknameChangeCount=0;
                 if(patch.nicknames){
-                    for(const [targetId,nickname] of Object.entries(patch.nicknames)){
-                        conversations.setNickname(id,targetId,nickname,context.userId,at);
+                    const fingerprint=createHash('sha256').update(JSON.stringify(Object.entries(patch.nicknames).sort(([a],[b])=>a.localeCompare(b)))).digest('hex');
+                    const prior=db.prepare('SELECT fingerprint,change_count FROM ConversationNicknameOperations WHERE conversation_id=? AND actor_user_id=? AND operation_id=?')
+                        .get(id,context.userId,patch.operationId);
+                    if(prior){
+                        if(prior.fingerprint!==fingerprint)throw new AuthError('IDEMPOTENCY_CONFLICT',409);
+                    }else{
+                        const row=authorized(context.userId,id);
+                        const name=uid=>uid===row.dm_user_low?row.low_display_name:row.high_display_name;
+                        for(const [targetId,nickname] of Object.entries(patch.nicknames)){
+                            if(!conversations.setNickname(id,targetId,nickname,context.userId,at))continue;
+                            db.prepare(`INSERT INTO ConversationNicknameEvents(event_id,conversation_id,actor_user_id,target_user_id,actor_name,target_name,nickname,created_at)
+                                VALUES(?,?,?,?,?,?,?,?)`).run(randomUUID(),id,context.userId,targetId,name(context.userId),name(targetId),nickname,at);
+                            nicknameChangeCount++;
+                        }
+                        db.prepare('INSERT INTO ConversationNicknameOperations(conversation_id,actor_user_id,operation_id,fingerprint,change_count,created_at) VALUES(?,?,?,?,?,?)')
+                            .run(id,context.userId,patch.operationId,fingerprint,nicknameChangeCount,at);
+                        if(nicknameChangeCount)db.prepare('UPDATE Conversations SET updated_at=? WHERE conversation_id=?').run(at,id);
                     }
                 }
                 repositories.audit.insert({actor_user_id:context.userId,event_type:'conversation.preferences.updated',source:'conversations',subject_id:id,
                     metadata:{operation:'preferences.updated',outcome:'confirmed'}});
                 const nicknames=conversations.nicknamesFor([id]).get(id) || {};
-                return {conversation:project(authorized(context.userId,id),nicknames,contractVersion)};
+                return {conversation:project(authorized(context.userId,id),nicknames,contractVersion),
+                    ...(patch.nicknames ? {nicknameChangeCount} : {})};
             });
         }
     };

@@ -10,20 +10,23 @@ import { readRemoteAttachment } from '@/messaging/attachmentDownload';
 
 interface Source { downloadUrl: string; previewUrl: string; loading: boolean; error: string }
 export interface AttachmentSourceOptions { ownerId?: string | undefined; conversationId?: string | undefined; previewUrl?: string | undefined; previewPdf?: boolean;
-  validateBlob?: ((blob:Blob,signal:AbortSignal)=>Promise<void>)|undefined;retryToken?:number }
+  validateBlob?: ((blob:Blob,signal:AbortSignal)=>Promise<void>)|undefined;
+  fetchRemoteBlob?: ((attachment:MessageAttachment,signal:AbortSignal)=>Promise<Blob>)|undefined;
+  retryToken?:number }
 
 export function useAttachmentSource(attachment: MessageAttachment, options: AttachmentSourceOptions = {}): Source {
   const validateBlob=options.validateBlob;
+  const fetchRemoteBlob=options.fetchRemoteBlob;
   const readEncrypted=useContext(EncryptedAttachmentContext),encrypted=Boolean(attachment.encrypted);
   const svg = getAttachmentRule(attachment.name)?.mimeTypes[0] === 'image/svg+xml';
   const pdf = getAttachmentRule(attachment.name)?.mimeTypes[0] === 'application/pdf';
-  const remote = attachment.storage !== 'indexeddb' ? parseUploadedAttachment(attachment) : null;
+  const remote = attachment.storage !== 'indexeddb' && !fetchRemoteBlob ? parseUploadedAttachment(attachment) : null;
   const download = remote?.url ?? attachment.url;
-  const direct = !encrypted && attachment.storage !== 'indexeddb' && (attachment.url.startsWith('blob:') || Boolean(remote));
+  const direct = !encrypted && !fetchRemoteBlob && attachment.storage !== 'indexeddb' && (attachment.url.startsWith('blob:') || Boolean(remote));
   const remotePreview = Boolean(remote && (attachment.type !== 'file' || pdf && options.previewPdf));
-  const needsPreviewProcessing = remotePreview || (svg && !options.previewUrl) || Boolean(pdf && options.previewPdf);
+  const needsPreviewProcessing = Boolean(fetchRemoteBlob) || remotePreview || (svg && !options.previewUrl) || Boolean(pdf && options.previewPdf);
   const key = JSON.stringify([attachment.id, attachment.name, attachment.type, attachment.mimeType, attachment.sizeBytes, attachment.storage, attachment.url, options.ownerId,
-    options.conversationId, options.previewUrl, options.previewPdf,attachment.encrypted,options.retryToken]);
+    options.conversationId, options.previewUrl, options.previewPdf,attachment.encrypted,options.retryToken,Boolean(fetchRemoteBlob)]);
   // History/receipt projections recreate metadata objects. Keep an unchanged file's Blob alive.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stableAttachment=useMemo(()=>attachment,[key]);
@@ -39,12 +42,18 @@ export function useAttachmentSource(attachment: MessageAttachment, options: Atta
     const create = (blob: Blob) => { const url = createAttachmentUrl(blob); urls.push(url); return url; };
     const load = async () => {
       const attachment=stableAttachment;
-      if (!direct && attachment.storage !== 'indexeddb'&&!encrypted) throw new Error('Attachment unavailable.');
+      if (!direct && !fetchRemoteBlob && attachment.storage !== 'indexeddb'&&!encrypted) throw new Error('Attachment unavailable.');
       let blob: Blob | undefined;
       let downloadUrl = direct ? download : '';
       if(encrypted){
         if(!readEncrypted||attachment.encrypted?.conversationId!==options.conversationId)throw new Error('Encrypted attachment unavailable in this conversation.');
         blob=await readEncrypted(attachment,controller.signal);if(validateBlob)await validateBlob(blob,controller.signal);if(!active)return;downloadUrl=create(blob);
+      }
+      if (fetchRemoteBlob && !encrypted && attachment.storage !== 'indexeddb') {
+        blob = await fetchRemoteBlob(attachment, controller.signal);
+        if (validateBlob) await validateBlob(blob, controller.signal);
+        if (!active) return;
+        downloadUrl = create(blob);
       }
       if (attachment.storage === 'indexeddb') {
         if (!options.ownerId || !options.conversationId) throw new Error('This local file is unavailable in this conversation.');
@@ -57,7 +66,7 @@ export function useAttachmentSource(attachment: MessageAttachment, options: Atta
         if (!active) return;
       }
       let previewUrl = options.previewUrl ?? downloadUrl;
-      if (remotePreview && blob && !svg && !pdf) previewUrl = create(blob);
+      if ((remotePreview || fetchRemoteBlob) && blob && !svg && !pdf) previewUrl = create(blob);
       if ((svg && !options.previewUrl) || (pdf && options.previewPdf)) {
         if (!blob) {
           const response = await fetch(downloadUrl, { credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal });
@@ -84,6 +93,6 @@ export function useAttachmentSource(attachment: MessageAttachment, options: Atta
     });
     return () => { active = false; controller.abort(); urls.forEach(releaseAttachmentUrl); };
   }, [stableAttachment, download, remotePreview, direct, svg, pdf, key, needsPreviewProcessing,
-    options.ownerId, options.conversationId, options.previewUrl, options.previewPdf,validateBlob,encrypted,readEncrypted]);
+    options.ownerId, options.conversationId, options.previewUrl, options.previewPdf,validateBlob,fetchRemoteBlob,encrypted,readEncrypted]);
   return source.key === key ? source : initial;
 }

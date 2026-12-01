@@ -71,13 +71,18 @@ export class LiveKitConfig {
   }
 
   /** Internal signing primitive; the HTTP service must authenticate and authorize first. */
-  async issueCatalogToken(roomId: string, actor: RealtimeActor, sessionExpiresAt: Date): Promise<LiveKitConnectionDetails> {
+  async issueCatalogToken(roomId: string, actor: RealtimeActor, sessionExpiresAt: Date, metadata?: string): Promise<LiveKitConnectionDetails> {
     const ttl = Math.min(30, Math.floor((sessionExpiresAt.getTime() - Date.now()) / 1000));
     if (!this.directCallsReady || !this.serverUrl || !LIVEKIT_ROOM_ID.test(roomId) || ttl < 1) throw new Error('LiveKit unavailable.');
     const participantIdentity = liveKitParticipantIdentity(actor), roomName = catalogRoomName(roomId);
-    const token = new AccessToken(this.#apiKey, this.#apiSecret, { identity: participantIdentity, name: actor.displayName, ttl });
+    const token = new AccessToken(this.#apiKey, this.#apiSecret, {
+      identity: participantIdentity,
+      name: actor.displayName,
+      ...(metadata ? { metadata } : {}),
+      ttl,
+    });
     token.addGrant({ roomJoin: true, room: roomName, canSubscribe: true, canPublish: true,
-      canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA], canPublishData: false, canUpdateOwnMetadata: false });
+      canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE], canPublishData: false, canUpdateOwnMetadata: false });
     return { roomId, roomName, participantIdentity, serverUrl: this.serverUrl, token: await token.toJwt(),
       expiresAt: new Date((Math.floor(Date.now() / 1000) + ttl) * 1000).toISOString() };
   }
@@ -90,7 +95,7 @@ export class LiveKitConfig {
     const participantIdentity = liveKitParticipantIdentity(actor);
     const token = new AccessToken(this.#apiKey, this.#apiSecret, { identity: participantIdentity, ttl });
     token.addGrant({ roomJoin: true, room: room.roomName, canSubscribe: true, canPublish: true,
-      canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA], canPublishData: false, canUpdateOwnMetadata: false });
+      canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE], canPublishData: false, canUpdateOwnMetadata: false });
     const expiresAt = new Date((Math.floor(Date.now() / 1_000) + ttl) * 1_000).toISOString();
     const signed = await token.toJwt();
     return { roomId, roomName: room.roomName, participantIdentity, serverUrl: this.serverUrl,

@@ -35,7 +35,7 @@ function parseKeyEpoch(value: unknown): KeyEpochSummary | null {
  * realtime adapter deadline.
  */
 export function createDataAuthorizer(application: DataApplication, options: DataAuthorizerOptions = {}): RealtimeAuthorizer {
-  const { auth, conversations, social, keys, groupMessages, groupKeys } = application;
+  const { auth, conversations, social, keys, voiceRooms, groupMessages, groupKeys } = application;
   const maxConversations = options.maxConversations ?? 1_000;
   const maxBlockedUsers = options.maxBlockedUsers ?? 5_000;
 
@@ -118,6 +118,11 @@ export function createDataAuthorizer(application: DataApplication, options: Data
         Boolean(repository.friendship(viewer.userId, id)) && !repository.isBlocked(viewer.userId, id));
     },
 
+    async isGroupConversation(actor: RealtimeActor, conversationId: string): Promise<boolean> {
+      const context = dataContext(actor);
+      return Boolean(activeSession(context) && groupMessages?.isGroupConversation(context, conversationId));
+    },
+
     async canReceive(actor: RealtimeActor, conversationId: string, groupDeviceKeyId: string | null = null): Promise<boolean> {
       const context = dataContext(actor);
       if (!activeSession(context)) return false;
@@ -177,6 +182,24 @@ export function createDataAuthorizer(application: DataApplication, options: Data
       const value = profile?.presencePreference;
       if (!PREFERENCES.has(value)) return unexpected('presence preference');
       return value as PresencePreference;
+    },
+
+    async canAccessVoiceRoom(actor: RealtimeActor, roomId: string, options?: { includeDeleted?: boolean }): Promise<boolean> {
+      const context = dataContext(actor);
+      if (!activeSession(context) || !voiceRooms) return false;
+      try {
+        return Boolean(voiceRooms.authorize(context, roomId, options));
+      } catch (error) {
+        if (isDataDenial(error)) return false;
+        throw error;
+      }
+    },
+
+    async filterProfileViewers(subjectUserId: string, candidateViewerIds: readonly string[]): Promise<readonly string[]> {
+      const { repository } = social;
+      if (!repository.active(subjectUserId)) return [];
+      return candidateViewerIds.filter((viewerId) =>
+        viewerId === subjectUserId || (Boolean(repository.active(viewerId)) && !repository.isBlocked(subjectUserId, viewerId)));
     },
   };
 }

@@ -46,7 +46,8 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
   const directCall = useDirectCallPreview(session);
   const voiceRooms = useVoiceRooms(session);
   const [selectedVoiceRoomId, setSelectedVoiceRoomId] = useState<string | null>(null);
-  const selectedVoiceRoom = VOICE_ROOMS.find((room) => room.id === selectedVoiceRoomId);
+  const legacyVoiceRoomsEnabled = process.env.NEXT_PUBLIC_LEGACY_VOICE_ROOMS_ENABLED !== 'false';
+  const selectedVoiceRoom = legacyVoiceRoomsEnabled ? VOICE_ROOMS.find((room) => room.id === selectedVoiceRoomId) : undefined;
   const { profile, isLoading: profileLoading, isSaving: profileSaving, error: profileError, fieldErrors,
     loadProfile, updateProfile } = useCurrentProfile(session.profileService);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -58,6 +59,7 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
   const friends = useFriends(friendsService);
   const friendIdentity = useMemo<FriendUser | null>(() => profile ? {
     id: profile.id, username: profile.username, displayName: profile.displayName, avatar: profile.avatar,
+    ...(profile.avatarUrl ? { avatarUrl: profile.avatarUrl } : {}),
   } : null, [profile]);
   useEffect(() => {
     if (friendIdentity) friendsService.updateCurrentUser(friendIdentity);
@@ -252,8 +254,8 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
       <div className="messenger-app messenger-app--rail">
         <div className="messenger-window-chrome">
           <div className="al3-window-chrome-copy">
-            <span className="al3-titlebar-brand">Afterlife</span>
-            <span className="al3-titlebar-sub">SecuBuzz</span>
+            <span className="al3-titlebar-brand">SecuBuzz</span>
+            <span className="al3-titlebar-sub">Ambient</span>
           </div>
           <span className="al3-window-chrome-status" aria-hidden="true">Local demo</span>
         </div>
@@ -277,10 +279,10 @@ export function MessengerApp({ session, onLogout, isLoggingOut = false, logoutEr
             onSelect={handleSelectConversation}
             onNewConversation={() => setActiveSection('friends')}
             voiceRooms={<>
-              <VoiceRoomsSidebar selectedRoomId={selectedVoiceRoomId} joinedRoomId={voiceRooms.joinedRoomId}
+              {legacyVoiceRoomsEnabled && <VoiceRoomsSidebar selectedRoomId={selectedVoiceRoomId} joinedRoomId={voiceRooms.joinedRoomId}
                 onLeave={voiceRooms.leave} onSelect={(roomId) => {
                   setSelectedVoiceRoomId(roomId); setMobileListOpen(false); setActiveSection('chats');
-                }} />
+                }} />}
               {sessionDiagnostics ? <div className="conversation-diagnostics">{sessionDiagnostics}</div> : null}
             </>}
           />

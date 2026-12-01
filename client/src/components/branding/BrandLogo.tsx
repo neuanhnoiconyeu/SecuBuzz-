@@ -1,15 +1,8 @@
-import Image from 'next/image';
-import { BRAND_ASSETS, BRAND_NAME } from './brandConstants';
+import { BRAND_NAME } from './brandConstants';
+import { SecuBuzzLogo, type SecuBuzzLogoSize, type SecuBuzzLogoVariant } from './SecuBuzzLogo';
 
-export type BrandLogoVariant = 'full' | 'compact' | 'icon';
-export type BrandLogoSize = 'sm' | 'md' | 'lg';
-
-const iconSizes: Record<BrandLogoSize, string> = { sm: '20px', md: '48px', lg: '80px' };
-const fullSizes: Record<BrandLogoSize, string> = {
-  sm: '192px',
-  md: '352px',
-  lg: '(max-width: 680px) 280px, 416px',
-};
+export type BrandLogoVariant = SecuBuzzLogoVariant;
+export type BrandLogoSize = SecuBuzzLogoSize;
 
 export interface BrandLogoProps {
   variant?: BrandLogoVariant;
@@ -19,7 +12,7 @@ export interface BrandLogoProps {
   className?: string;
 }
 
-/** The supplied artwork stays intact; compact layouts add a readable text label. */
+/** SecuBuzz brand lockup: Spectral Messenger mark + Bungee SECUBUZZ wordmark. */
 export function BrandLogo({
   className = '',
   decorative = false,
@@ -27,33 +20,12 @@ export function BrandLogo({
   size = 'md',
   variant = 'full',
 }: BrandLogoProps) {
-  const compact = variant === 'compact';
-  const full = variant === 'full';
-
   return (
     <span
       className={`brand-logo brand-logo--${variant} brand-logo--${size} ${className}`.trim()}
       aria-hidden={decorative || undefined}
-      role={compact && !decorative ? 'img' : undefined}
-      aria-label={compact && !decorative ? label : undefined}
     >
-      <Image
-        className="brand-logo-artwork"
-        src={full ? BRAND_ASSETS.full : BRAND_ASSETS.icon}
-        alt={decorative || compact ? '' : label}
-        aria-hidden={decorative || compact || undefined}
-        width={full ? 1784 : 1254}
-        height={full ? 882 : 1254}
-        quality={90}
-        sizes={full ? fullSizes[size] : iconSizes[size]}
-        loading="eager"
-      />
-      {compact && (
-        <span className="brand-logo-wordmark" aria-hidden="true">
-          <span className="brand-logo-name">Yahoo! Security</span>
-          <span className="brand-logo-subtitle">Messenger 2.0</span>
-        </span>
-      )}
+      <SecuBuzzLogo variant={variant} size={size} label={label} decorative={decorative} />
     </span>
   );
 }

@@ -168,7 +168,10 @@ test('lint helper reads only: fs listing and reading, no other module, no databa
 // The real migration directory.
 // ---------------------------------------------------------------------------------------------------------------
 test('lint of server/database/migrations: 0001 to 0007 pass (DC-07) and every file from 0008 on meets the rules of version 8 and later', () => {
-    const result = lint.lintDirectory();
+    const { loadPinnedMigrations } = require('../server/database/migrate');
+    const result = lint.lintDirectory(MIGRATIONS, loadPinnedMigrations('main').map(entry => entry.name));
+    const fullstack = lint.lintDirectory(MIGRATIONS, loadPinnedMigrations('fullstack').map(entry => entry.name));
+    assert.deepEqual(fullstack.violations.map(lint.formatViolation), []);
     assert.equal(path.resolve(result.directory), path.resolve(MIGRATIONS));
     assert.deepEqual(result.violations.map(lint.formatViolation), []);
     assert.deepEqual(result.files.map(file => file.name).slice(0, PUBLISHED.length), [...PUBLISHED]);

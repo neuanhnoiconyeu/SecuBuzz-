@@ -21,10 +21,11 @@ test('the bridge never imports DATA code, a database driver or test code; only t
   assert.match(readFileSync(join(dataRoot, 'main.ts'), 'utf8'), /createRequire\(join\(dataRoot, 'package\.json'\)\)/);
 });
 
-test('the bridge reads no environment variables except the entry script\'s DATA_ROOT', () => {
+test('only the entry script reads the DATA root and the two voice room feature gates', () => {
+  const entryVariables = ['process.env.DATA_ROOT', 'process.env.VOICE_ROOMS_ENABLED', 'process.env.LEGACY_VOICE_ROOMS_ENABLED'];
   for (const name of sources) {
     const uses = [...readFileSync(join(dataRoot, name), 'utf8').matchAll(/process\.env\.[A-Z_]+/g)].map((match) => match[0]);
-    assert.deepEqual(uses, name === 'main.ts' ? ['process.env.DATA_ROOT', 'process.env.VOICE_ROOMS_ENABLED'] : [], name);
+    assert.deepEqual(uses, name === 'main.ts' ? entryVariables : [], name);
   }
 });
 

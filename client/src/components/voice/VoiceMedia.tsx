@@ -1,24 +1,78 @@
 import { useEffect, useRef } from 'react';
 import type { LocalVideoTrack, RemoteVideoTrack, RemoteAudioTrack } from 'livekit-client';
 import type { LiveVoiceRoomController } from '@/voice/useLiveVoiceRoom';
+import {
+  DEFAULT_PARTICIPANT_AUDIO,
+  RemoteAudioGainSession,
+  type ParticipantAudioPreference,
+} from '@/voice/participantAudio';
 
-function RemoteAudio({ track, onBlocked }: { track: RemoteAudioTrack; onBlocked(): void }) {
+function RemoteAudio({
+  track,
+  preference,
+  gainSession,
+  onBlocked,
+}: {
+  track: RemoteAudioTrack;
+  preference: ParticipantAudioPreference;
+  gainSession: RemoteAudioGainSession;
+  onBlocked(): void;
+}) {
   const ref = useRef<HTMLAudioElement>(null);
+  const preferenceRef = useRef(preference);
+  preferenceRef.current = preference;
+
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
     let active = true;
-    try { track.attach(element); void element.play()?.catch(() => { if (active) onBlocked(); }); }
-    catch { onBlocked(); }
-    return () => { active = false; track.detach(element); element.pause(); element.srcObject = null; };
-  }, [track, onBlocked]);
+    try {
+      track.attach(element);
+      gainSession.apply(element, track, preferenceRef.current);
+      void element.play()?.catch(() => { if (active) onBlocked(); });
+    } catch {
+      onBlocked();
+    }
+    return () => {
+      active = false;
+      gainSession.detach(element);
+      track.detach(element);
+      element.pause();
+      element.srcObject = null;
+    };
+  }, [track, gainSession, onBlocked]);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    gainSession.apply(element, track, preference);
+  }, [track, gainSession, preference]);
+
   return <audio ref={ref} autoPlay />;
 }
 
 /** Keep this mounted at workspace scope so audio continues while browsing rooms. */
 export function VoiceRoomAudio({ controller }: { controller: LiveVoiceRoomController }) {
+  const gainSessionRef = useRef<RemoteAudioGainSession | null>(null);
+  if (!gainSessionRef.current) {
+    gainSessionRef.current = new RemoteAudioGainSession();
+  }
+  const gainSession = gainSessionRef.current;
+
+  useEffect(() => () => {
+    gainSession.dispose();
+  }, [gainSession]);
+
   return <div className="voice-audio-output" aria-hidden="true">
-    {controller.audio.map(({ id, track }) => <RemoteAudio key={id} track={track} onBlocked={controller.reportPlaybackBlocked} />)}
+    {controller.audio.map(({ id, participantId, track }) => (
+      <RemoteAudio
+        key={id}
+        track={track}
+        preference={controller.participantAudio?.[participantId] ?? DEFAULT_PARTICIPANT_AUDIO}
+        gainSession={gainSession}
+        onBlocked={controller.reportPlaybackBlocked}
+      />
+    ))}
   </div>;
 }
 

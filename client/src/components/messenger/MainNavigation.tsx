@@ -129,8 +129,8 @@ export function MainNavigation({
 
   return (
     <nav className="messenger-navigation messenger-navigation--rail" aria-label="Main navigation">
-      <AfterlifeTooltip label="SecuBuzz Afterlife home" placement="right">
-        <a className="messenger-navigation-brand" href="#chats" aria-label="Yahoo Security Messenger home" onClick={() => onSelect('chats')}>
+      <AfterlifeTooltip label="SecuBuzz home" placement="right">
+        <a className="messenger-navigation-brand" href="#chats" aria-label="SecuBuzz home" onClick={() => onSelect('chats')}>
           <span className="al3-rail-brand" aria-hidden="true" />
         </a>
       </AfterlifeTooltip>

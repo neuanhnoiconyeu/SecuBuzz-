@@ -83,7 +83,10 @@ async function startServer({env=process.env,db,config=loadAuthConfig(env),featur
             } catch { /* createApp's feature gate remains the authority for fail-closed readiness */ }
         }
         const application=createApp({db:database,config,features:featureConfig,
-            ...(attachmentStorage ? {storage:attachmentStorage} : {}),...dependencies});
+            legacyVoiceRoomsEnabled:env.LEGACY_VOICE_ROOMS_ENABLED!=='false',
+            ...(attachmentStorage ? {storage:attachmentStorage} : {}),...dependencies,
+            voiceRoomsEnabled:env.VOICE_ROOMS_ENABLED==='true' ||
+                (env.NODE_ENV!=='production' && process.env.NODE_ENV!=='production')});
         if (featureConfig.attachmentApi === true && application.features.attachmentApi !== true) {
             log('Attachment_API disabled: ATTACHMENT_STORAGE_DIR is unavailable');
         }

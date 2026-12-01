@@ -24,11 +24,13 @@ test('V2.5 DTOs require explicit contractVersion 2 and preserve the legacy respo
     }
 
     const changed=await mutate(f.alice,'PATCH',`/api/conversations/${id}/preferences?contractVersion=2`,
-        {themeId:'ocean',nicknames:{[f.bob.id]:'Bobby'}});
+        {themeId:'ocean',nicknames:{[f.bob.id]:'Bobby'},operationId:require('node:crypto').randomUUID()});
     assert.equal(changed.status,200);assert.equal(changed.body.conversation.themeId,'ocean');
     assert.deepEqual(changed.body.conversation.nicknames,{[f.bob.id]:'Bobby'});
     const listV2=await f.bob.browser.request('/api/conversations?contractVersion=2');
     assert.equal(listV2.body.items[0].themeId,'ocean');assert.deepEqual(listV2.body.items[0].nicknames,{[f.bob.id]:'Bobby'});
+    const ownList=await f.alice.browser.request('/api/conversations?contractVersion=2');
+    assert.deepEqual(ownList.body.items[0].nicknames,{[f.bob.id]:'Bobby'});
     const repeated=await mutate(f.bob,'POST','/api/conversations/dm?contractVersion=2',{recipientId:f.alice.id});
     assert.equal(repeated.status,200);assert.equal(repeated.body.conversation.themeId,'ocean');
 

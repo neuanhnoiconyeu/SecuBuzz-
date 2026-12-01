@@ -84,6 +84,12 @@ export function presentMessages(rows: readonly DecryptedRow[], receiptFor?: (cid
   });
   return { messages, verifiedIds };
 }
+/** Server timestamps order durable system notices alongside encrypted messages; payloads stay separate. */
+export function mergeSharedNicknameTimeline(messages: readonly ChatMessage[], notices: readonly ChatMessage[], rows: readonly DecryptedRow[]): ChatMessage[] {
+  const serverTimes = new Map(rows.map(row => [row.message.id, Date.parse(row.message.storedAt)]));
+  return [...messages, ...notices].sort((a, b) =>
+    (serverTimes.get(a.id) ?? Date.parse(a.timestamp)) - (serverTimes.get(b.id) ?? Date.parse(b.timestamp)) || a.id.localeCompare(b.id));
+}
 export function presentConnection(connection?: LiveConnection): ConnectionStatus {
   return connection === 'offline' || !connection ? 'disconnected' : connection === 'auth_failed' ? 'error' : connection;
 }

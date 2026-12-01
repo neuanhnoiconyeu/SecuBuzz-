@@ -177,7 +177,10 @@ export function FloatingCallPanel({ calls, children }: { calls: LiveDirectCallsC
       </div>
     </header>
     {!finished && <p className="floating-call-participants" aria-label="Active call participants">{media.participants.length ? media.participants.map(person => `${person.name}${person.isLocal ? ' (you)' : ''}`).join(' · ') : 'Waiting for media connection'}</p>}
-    {!minimized && !finished && <div className="floating-call-body">{children}</div>}
+    {!minimized && !finished && <div className="floating-call-body">
+      {children}
+      <p className="direct-call-device-note">Calls use LiveKit transport encryption. End-to-end media encryption is not enabled.</p>
+    </div>}
     {fullscreenError && <p role="alert" className="voice-device-error">{fullscreenError}</p>}
     {media.screenShareEnabled && <p role="status" className="direct-call-note">You are sharing your screen.</p>}
     {calls.error && <p role="alert" className="voice-device-error">{calls.error}</p>}

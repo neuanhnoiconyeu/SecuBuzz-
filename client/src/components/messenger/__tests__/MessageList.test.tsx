@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import postcss from 'postcss';
@@ -89,7 +89,7 @@ describe('MessageList entry motion', () => {
     expect(onRetry).toHaveBeenCalledWith('retry-id');
 
     rerender(<MessageList messages={[first, { ...pending, deliveryStatus: 'sent' }]} currentUserId="local-user" currentUserName="New Name" onRetryMessage={onRetry} />);
-    expect(screen.getByText('New Name (You)')).toBeInTheDocument();
+    expect(screen.getByText('New Name')).toBeInTheDocument();
     expect(container.querySelector('[data-message-enter]')).not.toBeInTheDocument();
     rerender(<MessageList messages={[first]} currentUserId="local-user" onRetryMessage={onRetry} />);
     rerender(<MessageList messages={[first, pending]} currentUserId="local-user" onRetryMessage={onRetry} />);
@@ -238,7 +238,24 @@ describe('MessageList', () => {
     expect(screen.getByText('An encrypted reply')).toBeInTheDocument();
     expect(screen.getByText('Encrypted locally')).toBeInTheDocument();
     expect(screen.getByText('Accepted by local demo')).toBeInTheDocument();
-    expect(container.querySelectorAll('time')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-message-id] time')).toHaveLength(2);
+    expect(screen.getAllByRole('separator')).toHaveLength(1);
+  });
+
+  test('shows the current sender name without a self suffix and preserves incoming identity and alignment', () => {
+    const own = makeMessage({ id: 'own-message', senderId: 'local-user', senderName: 'Stored name', content: 'My message' });
+    const incoming = makeMessage({ id: 'incoming-message', senderId: 'friend-id', senderName: 'hihia', content: 'Their message' });
+    const { container } = render(
+      <MessageList messages={[own, incoming]} currentUserId="local-user" currentUserName="Viewer nickname" onRetryMessage={jest.fn()} />
+    );
+    const ownRow = container.querySelector<HTMLElement>('[data-message-id="own-message"]')!;
+    const incomingRow = container.querySelector<HTMLElement>('[data-message-id="incoming-message"]')!;
+
+    expect(within(ownRow).getByText('Viewer nickname')).toBeInTheDocument();
+    expect(within(ownRow).queryByText('Viewer nickname (You)')).not.toBeInTheDocument();
+    expect(ownRow).toHaveClass('message-row-outgoing');
+    expect(within(incomingRow).getByText('hihia')).toBeInTheDocument();
+    expect(incomingRow).not.toHaveClass('message-row-outgoing');
   });
 
   test('renders system and security alert messages with distinct semantics', () => {

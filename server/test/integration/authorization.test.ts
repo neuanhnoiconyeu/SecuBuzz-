@@ -205,10 +205,15 @@ describe('authorized room management', () => {
       const bob = target.addUser('bob');
       target.authorizer.grant('alice', 'c1');
       target.authorizer.grant('bob', 'c1');
+      target.authorizer.grant('bob', 'bob-only');
       const a = await target.connect(alice);
       const b = await target.connect(bob);
+      assert.equal(target.handle.getStats().conversationRooms, 2);
       target.authorizer.revoke('bob', 'c1');
-      await eventually(() => target.handle.getStats().conversationRooms === 1 && target.authorizer.conversationCalls >= 4, 2_000, 'revalidation');
+      target.authorizer.revoke('bob', 'bob-only');
+      // The shared room stays alive for Alice. The disappearance of Bob's
+      // second room identifies the completed refresh of Bob's own grants.
+      await eventually(() => target.handle.getStats().conversationRooms === 1, 2_000, 'revalidation');
       a.emit(CLIENT_EVENTS.typingStart, { conversationId: 'c1' });
       await b.expectNone(SERVER_EVENTS.typingUpdate);
     } finally {

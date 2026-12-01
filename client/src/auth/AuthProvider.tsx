@@ -23,6 +23,7 @@ export interface AuthContextValue {
   continueAsDemo(persona: 'explorer' | 'nova'): Promise<boolean>;
   clearError(): void;
   createSessionApi?(): SessionApi | null;
+  syncUser?(updates: Partial<Pick<AuthUser, 'displayName' | 'avatar' | 'avatarUrl'>>): void;
 }
 
 interface AuthState {
@@ -193,6 +194,30 @@ export function AuthProvider({ children, service: providedService }: { children:
   }, [acceptUser, run, service]);
 
   const clearError = useCallback(() => { commit((previous) => ({ ...previous, error: null })); }, [commit]);
+  const syncUser = useCallback((updates: Partial<Pick<AuthUser, 'displayName' | 'avatar' | 'avatarUrl'>>) => {
+    commit((previous) => {
+      if (!previous.user || previous.status !== 'authenticated') return previous;
+      const nextDisplayName = updates.displayName ?? previous.user.displayName;
+      const nextAvatar = updates.avatar ?? previous.user.avatar;
+      const nextAvatarUrl = updates.avatarUrl === null ? undefined : (updates.avatarUrl ?? previous.user.avatarUrl);
+      if (
+        nextDisplayName === previous.user.displayName &&
+        nextAvatar === previous.user.avatar &&
+        nextAvatarUrl === previous.user.avatarUrl
+      ) {
+        return previous;
+      }
+      return {
+        ...previous,
+        user: copyAuthUser({
+          ...previous.user,
+          displayName: nextDisplayName,
+          avatar: nextAvatar,
+          avatarUrl: nextAvatarUrl ?? null,
+        }),
+      };
+    });
+  }, [commit]);
   const createSessionApi = useCallback(() => {
     const current = stateRef.current;
     return currentService.current === service && current.status === 'authenticated' && current.user && !current.user.isDemo
@@ -203,8 +228,8 @@ export function AuthProvider({ children, service: providedService }: { children:
   const value = useMemo<AuthContextValue>(() => ({
     status: visible.status, user: visible.user, pending: visible.pending, error: visible.error,
     sessionVersion: visible.sessionVersion, mode: service.mode, login, register, logout, restoreSession,
-    continueAsDemo, clearError, createSessionApi,
-  }), [clearError, continueAsDemo, createSessionApi, login, logout, register, restoreSession, service.mode, visible.error, visible.pending, visible.sessionVersion, visible.status, visible.user]);
+    continueAsDemo, clearError, createSessionApi, syncUser,
+  }), [clearError, continueAsDemo, createSessionApi, login, logout, register, restoreSession, service.mode, syncUser, visible.error, visible.pending, visible.sessionVersion, visible.status, visible.user]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -28,7 +28,7 @@ export function ProfileAvatar({ avatar, avatarUrl, className = '', displayName, 
       role="img"
       aria-label={`${displayName}, ${presetLabel} avatar`}
     >
-      <Icon size={size === 'lg' ? 32 : size === 'sm' ? 18 : 24} aria-hidden="true" />
+      <span className="ui-avatar-content"><Icon size={size === 'lg' ? 32 : size === 'sm' ? 18 : 24} aria-hidden="true" /></span>
     </span>
   );
 }

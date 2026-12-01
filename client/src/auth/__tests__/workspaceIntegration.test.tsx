@@ -82,7 +82,7 @@ test('logout and identity replacement isolate profiles, friends, messages, draft
   fireEvent.change(input, { target: { value: 'Nova DM identity' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   expect(await within(screen.getByRole('log')).findByText('Nova DM identity')).toBeInTheDocument();
-  expect(within(screen.getByRole('log')).getByText('Nova Explorer (You)')).toBeInTheDocument();
+  expect(within(screen.getByRole('log')).getByText('Nova Explorer')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Security Study Group, Group/ }));
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message to Security Study Group' })).toBeEnabled());
   expect(within(screen.getByRole('log')).queryByText('Nova DM identity')).not.toBeInTheDocument();

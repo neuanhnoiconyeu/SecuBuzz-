@@ -8,6 +8,7 @@ import { base64url, digest, epochStatement, importPoint, parseEnvelope, parseEpo
 import { E2eeError, type DeviceIdentity, type DeviceRecord, type DirectConversation, type EnvelopeV2, type KeyEpoch, type KeyState, type SecurityErrorCode, type StoredMessage } from './model';
 import {MAX_MESSAGE_EDITS,editCore,editStatement,revisionEnvelopeStatement,type EditProof} from '../../../../shared/messageRevisions';
 import {editDigest,editedContent,messageEditHead,messageEditVersion,protectedEditContent,verifyEditedContent} from './edits';
+import { measureMessageStage } from '@/messaging/messageTiming';
 
 interface CachedEpoch { epoch: KeyEpoch; creator: DeviceRecord; key: CryptoKey }
 interface TrustedPeer { ids: string[] }
@@ -64,7 +65,7 @@ export class SecureMessagingSession {
       if (accept !== fingerprint) { this.review = { conversationId: state.conversationId, digest: fingerprint, oldIds: known.ids, newIds: ids }; throw new E2eeError('keys_changed'); }
       await this.store.put('trust', peer, { ids });
     }
-    for (const device of state.devices) await this.store.put('verified-device', device.deviceKeyId, device);
+    await this.store.putVerifiedDevices(state.devices);
     this.assert(); this.review = undefined;
   }
   async acceptKeyChange(conversationId: string): Promise<void> {
@@ -88,9 +89,12 @@ export class SecureMessagingSession {
     await this.store.put<CachedEpoch>('epoch', JSON.stringify([epoch.conversationId, epoch.keyId]), { epoch, creator, key }); this.assert(); return key;
   }
   private async validatedState(cid: string): Promise<{ device: DeviceIdentity; conversation: DirectConversation; state: KeyState }> {
-    const device = await this.initialize(), conversation = await this.api.getConversation(cid);
+    const device = await this.initialize();
+    const [conversation, state] = await Promise.all([this.api.getConversation(cid), this.api.state(cid)]);
     if (!conversation.interactionAllowed) throw new ApiError('forbidden');
-    const state = await this.api.state(cid, conversation.participants.map(p => p.id)); this.assert();
+    if (state.participantIds.length !== conversation.participants.length ||
+      conversation.participants.some(participant => !state.participantIds.includes(participant.id))) throw new E2eeError('invalid_proof');
+    this.assert();
     if (!state.devices.some(d => d.deviceKeyId === device.deviceKeyId && matchesDevice(device, d))) throw new E2eeError('device_revoked');
     if (state.participantIds.some(id => !state.devices.some(d => d.userId === id))) throw new E2eeError('recipient_missing');
     await this.trust(state); return { device, conversation, state };
@@ -151,9 +155,12 @@ export class SecureMessagingSession {
   async send(cid: string, displayName: string, text: string, submit?: EncryptedSubmit, progress?: SendProgress, messageId?:string): Promise<StoredMessage> {
     this.assert(); if (await this.pending(cid)) throw new E2eeError('pending_message');
     progress?.('Encrypting');
+    measureMessageStage('prepare-start', messageId);
     const prepared = await this.prepare(cid); this.assert();
+    measureMessageStage('prepare-end', messageId);
     if(messageId!==undefined&&!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(messageId))throw new E2eeError('invalid_message');
     const envelope = await encryptV2(prepared.key, this.store, { id: messageId??crypto.randomUUID(), conversationId: cid, senderId: this.api.session.actor.id, senderName: displayName, timestamp: new Date().toISOString(), type: 'text' }, prepared.keyId, text); this.assert();
+    measureMessageStage('encrypt-end', envelope.id);
     const stored = await this.store.putIfAbsent('pending', cid, envelope); this.assert(); if (stored.id !== envelope.id) throw new E2eeError('pending_message');
     return this.confirmed(envelope, submit, progress);
   }
@@ -210,7 +217,10 @@ export class SecureMessagingSession {
   }
   async history(cid: string, cursor?: string): Promise<{ items: DecryptedRow[]; nextCursor: string | null }> {
     this.assert();
-    const conversation = await this.api.getConversation(cid), result = await this.api.history(cid, cursor); this.assert();
+    measureMessageStage('history-start');
+    const [conversation, result] = await Promise.all([this.api.getConversation(cid), this.api.history(cid, cursor)]);
+    measureMessageStage('history-fetch-end');
+    this.assert();
     const keys = new Map<string, Promise<CryptoKey>>();
     const items = await Promise.all(result.items.map(async message => {
       if (!conversation.participants.some(p => p.id === message.senderId)) throw new E2eeError('invalid_message');
@@ -224,7 +234,7 @@ export class SecureMessagingSession {
         const text=await verifyEditedContent(message,original,conversation,this.store,k=>this.historyKey(conversation,k));this.assert();return { message, text, error: null };
       } catch (e) { return { message, text: null, error: e instanceof E2eeError ? e.message : 'Unable to decrypt this message.', ...(e instanceof E2eeError ? { errorCode: e.code } : {}) }; }
     }));
-    this.assert(); return { items, nextCursor: result.nextCursor };
+    this.assert(); measureMessageStage('history-decrypt-end'); return { items, nextCursor: result.nextCursor };
   }
   /** Only for previously verified, unchanged DTOs. This never authenticates new plaintext.
    * Read the shared persisted head before reusing a caller's cache; do not create/reset it.

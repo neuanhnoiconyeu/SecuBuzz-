@@ -117,6 +117,38 @@ test('registration and bootstrap source limits cannot be bypassed by forwarded I
     assert.equal((await b.request('/api/auth/csrf')).status,429);
 });
 
+test('the trusted HTTPS proxy shares a registration source bucket across forwarded identities', async t => {
+    const f = await setup(t, { env: {
+        NODE_ENV: 'production',
+        AUTH_ALLOW_HTTP_LOCAL: 'false',
+        AUTH_ALLOWED_ORIGINS: 'https://app.example.test',
+        AUTH_TRUST_PROXY_IPS: '127.0.0.1'
+    } });
+    const clients = await Promise.all([f.browser(), f.browser()].map(async browser => {
+        const bootstrap = await browser.request('/api/auth/csrf', { headers: { 'X-Forwarded-Proto': 'https' } });
+        assert.equal(bootstrap.status, 200);
+        return { browser, csrf: bootstrap.body.csrfToken };
+    }));
+    for (let attempt = 0; attempt < 6; attempt++) {
+        const { browser, csrf } = clients[attempt % clients.length];
+        const address = `192.0.2.${attempt + 1}`;
+        const response = await browser.request('/api/auth/register', {
+            method: 'POST',
+            body: {},
+            headers: {
+                'X-CSRF-Token': csrf,
+                'X-Forwarded-Proto': 'https',
+                'CF-Connecting-IP': address,
+                'X-Forwarded-For': address,
+                'X-Real-IP': address,
+                'Forwarded': `for=${address}`
+            }
+        });
+        assert.equal(response.status, attempt < 5 ? 400 : 429);
+        if (attempt === 5) assert.ok(Number(response.headers.get('retry-after')) > 0);
+    }
+});
+
 test('login account limits count failures independently of source and survive a new server instance',async t=>{
     const f=await setup(t);const b=f.browser();await b.register();
     for(let i=0;i<10;i++) assert.equal((await b.login('fixture-user','incorrect fixture password')).status,401);

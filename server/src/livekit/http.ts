@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { LIVEKIT_CALL_ID, LIVEKIT_CALL_TOKEN_PATH, LIVEKIT_ROOM_ID, LIVEKIT_TOKEN_PATH } from '../../../shared/livekit.ts';
+import { LIVEKIT_CALL_ID, LIVEKIT_CALL_TOKEN_PATH, LIVEKIT_ROOM_ID, LIVEKIT_TOKEN_PATH, type LiveKitConnectionDetails } from '../../../shared/livekit.ts';
 import type { RealtimeServerHandle } from '../realtime/server.ts';
 import { callAdapter } from '../realtime/adapterCall.ts';
 import { normalizeOrigin } from '../realtime/config.ts';
@@ -25,6 +25,8 @@ export interface LiveKitHttpOptions {
   /** DATA's independent authenticated community catalog, never supplied by the caller. */
   readonly authorizeCatalogRoom?: (actor: RealtimeActor, roomId: string) => Promise<boolean>;
   readonly prepareCatalogRoom?: (actor: RealtimeActor, roomId: string) => Promise<boolean>;
+  readonly catalogParticipantMetadata?: (actor: RealtimeActor, roomId: string) => Promise<string | undefined>;
+  readonly onCatalogTokenIssued?: (actor: RealtimeActor, details: LiveKitConnectionDetails) => void;
   readonly adapterTimeoutMs?: number;
 }
 
@@ -148,9 +150,15 @@ export function createLiveKitHttpHandler(options: LiveKitHttpOptions) {
         const active = await authenticate();
         if (!active || active.status !== 'authenticated' || active.session.userId !== actor.userId ||
             active.session.sessionId !== actor.sessionId || active.session.expiresAt.getTime() <= Date.now() + 1000) return reject(401, 'authentication_required');
-        const details = await config.issueCatalogToken(roomId, actor, active.session.expiresAt);
+        let metadata: string | undefined;
+        if (options.catalogParticipantMetadata) {
+          const resolved = await callAdapter(() => options.catalogParticipantMetadata!(actor, roomId), timeout);
+          if (resolved.ok && typeof resolved.value === 'string' && resolved.value.length <= 1024) metadata = resolved.value;
+        }
+        const details = await config.issueCatalogToken(roomId, actor, active.session.expiresAt, metadata);
         const current = await authorize();
         if (!current.ok || current.value !== true) return reject(403, 'room_forbidden');
+        options.onCatalogTokenIssued?.(actor, details);
         json(response, 200, details); return true;
       }
       const room = config.room(roomId);

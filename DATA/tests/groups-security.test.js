@@ -18,7 +18,7 @@ test('T-5C-21: independent contract covers every frozen route and rejects drift'
         assert.throws(()=>assertContractResponse(row.id,{status:418,body:{code:'UNLISTED'}}));
         assert.throws(()=>assertContractResponse(row.id,{status:400,body:{code:'UNLISTED'}}));
         assert.throws(()=>assertContractResponse(row.id,{status:299}));
-        assert.ok(['any','self','invitee'].includes(row.scope));
+        assert.ok(['any','self','invitee','sender'].includes(row.scope));
     }
     const create=CONTRACT.find(x=>x.id==='G01'),patch=CONTRACT.find(x=>x.id==='G04');
     assert.deepEqual(create.requestFields,['name','description','historyPolicy','idempotencyKey']);
@@ -137,7 +137,7 @@ test('T-5D-23: actor-class matrix covers G01-G26 with snapshots on every refusal
         if(['nonMember','pendingInvitee','removedMember'].includes(actorClass))return[404,'NOT_FOUND'];
         const role={owner:'owner',admin:'admin',member:'member'}[actorClass];
         if(route.id==='G09'&&role==='owner')return[409,'CONFLICT'];
-        if(route.id==='G25')return[503,'FEATURE_UNAVAILABLE'];
+        if(route.id==='G25')return role==='owner'?[200,null]:[404,'NOT_FOUND'];
         if(route.id==='G21'&&role!=='owner')return[403,'FORBIDDEN'];
         if(route.id==='G24'&&role==='owner')return[404,'NOT_FOUND'];
         const minimum={G04:'owner',G06:'admin',G07:'admin',G08:'owner',G10:'owner',G11:'owner',G12:'admin',G13:'admin',G14:'admin'}[route.id];
@@ -295,7 +295,8 @@ test('P-22: denial errors are contract-shaped, canaries stay out of errors, and 
     let removedRoutes=0,uniformPairs=0;
     for(const route of CONTRACT){
         const id=route.method==='POST'&&route.id==='G01'?'':f.groupId;
-        const urlFor=(groupId,invite=invitationId)=>'/api/groups'+route.path.replace(':id',groupId).replace(':userId',f.actors.member.id).replace(':invitationId',invite);
+        const urlFor=(groupId,invite=invitationId)=>'/api/groups'+route.path.replace(':id',groupId).replace(':userId',f.actors.member.id)
+            .replace(':invitationId',invite).replace(':messageId','p22-message').replace(':keyId','AAAAAAAAAAAAAAAAAAAAAA');
         if(route.id==='G01'||route.id==='G02'||route.id==='G15'||route.id==='G26'){
             // These routes have no group visibility predicate; still verify malformed client text cannot escape in errors.
             if(route.id==='G01'){

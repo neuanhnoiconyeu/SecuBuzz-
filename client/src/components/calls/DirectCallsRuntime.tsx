@@ -37,9 +37,9 @@ export function LiveDirectCallLayer({ calls, user }: { calls: LiveDirectCallsCon
   const audio = useIncomingRingtone(incomingId, calls.ringExpiresAt, incoming && calls.signalStatus === 'connected' && !calls.busy && calls.state.phase !== 'idle' && calls.state.call.source === 'transport');
   const attention = useArrivalAttention(incoming && calls.state.phase !== 'idle' ? calls.state.call.id : null, incoming && calls.signalStatus === 'connected');
   return <>
-    {calls.state.phase!=='idle'&&<p role="status" className="direct-call-note">Calls use LiveKit transport encryption. End-to-end media encryption is not enabled.</p>}
+    {incoming && <p role="status" className="sr-only">Calls use LiveKit transport encryption. End-to-end media encryption is not enabled.</p>}
     {incoming ? calls.signalStatus === 'connected' ? <DirectCallLayer state={calls.state} actions={{ ...calls,
-      accept: id => { audio?.stopRinging(id); calls.accept(id); }, decline: id => { audio?.stopRinging(id); calls.decline(id); } }} busy={calls.busy} canAccept={calls.available} error={calls.error} attention={attention}
+      accept: id => { audio?.stopRinging(id); calls.accept(id); }, decline: id => { audio?.stopRinging(id); calls.decline(id); } }} busy={calls.busy} canAccept={calls.available} error={calls.error ?? calls.mediaRestriction ?? null} attention={attention}
       media={{ microphoneEnabled: calls.media.microphoneEnabled, cameraEnabled: calls.media.cameraEnabled,
         pending: calls.media.pending.audio || calls.media.pending.video,
         onToggleMicrophone: () => void calls.media.toggleDevice('audio'), onToggleCamera: () => void calls.media.toggleDevice('video') }}
@@ -50,8 +50,8 @@ export function LiveDirectCallLayer({ calls, user }: { calls: LiveDirectCallsCon
   </>;
 }
 /** Mount once at the real authenticated workspace boundary; it uses that workspace's existing socket. */
-export function DirectCallsRuntime({ client, user, children,sessionApi,enabled=true }: { client: DirectCallSignalingClient; user: AuthUser; children?: ReactNode;sessionApi?:SessionApi;enabled?:boolean }) {
+export function DirectCallsRuntime({ client, user, children,sessionApi,enabled=true,mediaRestriction }: { client: DirectCallSignalingClient; user: AuthUser; children?: ReactNode;sessionApi?:SessionApi;enabled?:boolean;mediaRestriction?:string | undefined }) {
   const { service } = useLiveKitConnection('direct-call', () => client.calls?.getConnectionId() ?? null,sessionApi,enabled);
-  const calls = useLiveDirectCalls(enabled ? client : null, service, user);
+  const calls = useLiveDirectCalls(enabled ? client : null, service, user, mediaRestriction);
   return <DirectCallsContext.Provider value={calls}>{children}<LiveDirectCallLayer calls={calls} user={user} /></DirectCallsContext.Provider>;
 }

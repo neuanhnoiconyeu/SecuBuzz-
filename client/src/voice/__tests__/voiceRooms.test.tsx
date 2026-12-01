@@ -56,8 +56,9 @@ test('joins alone with the current user and leaves without removing rooms or cla
   render(<RoomHarness />);
   fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
   expect(screen.getByRole('status')).toHaveTextContent('Waiting alone · Local preview');
-  expect(within(screen.getByRole('list', { name: 'Room participants' })).getAllByRole('listitem')).toHaveLength(1);
-  expect(within(screen.getByRole('list', { name: 'Room participants' })).getByRole('img', { name: 'Demo Explorer' })).toBeInTheDocument();
+  expect(document.querySelectorAll('.voice-participant-tile')).toHaveLength(1);
+  expect(screen.getByRole('img', { name: 'Demo Explorer' })).toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Room participants' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Lounge, 1 local participant' })).toBeInTheDocument();
   expect(screen.getByText('Voice unavailable')).toBeInTheDocument();
   expect(getUserMedia).not.toHaveBeenCalled();

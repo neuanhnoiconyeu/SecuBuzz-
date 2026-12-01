@@ -1,11 +1,13 @@
-# Optional community Voice Rooms activation overlay for the reviewed local calls stack.
+# Group Voice Rooms activation overlay for the local calls stack.
 # Use only after the K6 activation prerequisites and owner approval:
 # docker compose -p secubuzz- -f compose.yaml -f compose.calls.yaml -f compose.voice-rooms.yaml up -d --wait --wait-timeout 300
-# This overlay enables only the community-room gates. Direct-call settings remain in compose.calls.yaml.
+# The competition workspace uses the group catalog. Direct-call settings remain in compose.calls.yaml.
 services:
   backend:
     environment:
       VOICE_ROOMS_ENABLED: "true"
+      LEGACY_VOICE_ROOMS_ENABLED: "false"
   frontend:
     environment:
       NEXT_PUBLIC_VOICE_ROOMS_ENABLED: "true"
+      NEXT_PUBLIC_LEGACY_VOICE_ROOMS_ENABLED: "false"

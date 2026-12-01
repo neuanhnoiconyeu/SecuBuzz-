@@ -7,12 +7,19 @@ const { migrate } = require('./migrate');
 // Caller owns and closes the connection. Importing this module has no DB side effects.
 function openDatabase(options = {}) {
     const config = { ...databaseConfig(), ...options };
-    if (config.filename !== ':memory:') fs.mkdirSync(path.dirname(config.filename), { recursive: true });
-    const db = new Database(config.filename, { timeout: config.timeout });
+    const readonly = Boolean(config.readonly);
+    const fileMustExist = Boolean(config.fileMustExist);
+    if (config.filename !== ':memory:' && !readonly && !fileMustExist) {
+        fs.mkdirSync(path.dirname(config.filename), { recursive: true });
+    }
+    const driverOptions = readonly
+        ? { readonly: true, fileMustExist: true }
+        : { timeout: config.timeout, ...(fileMustExist ? { fileMustExist: true } : {}) };
+    const db = new Database(config.filename, driverOptions);
     try {
         db.pragma('foreign_keys = ON');
-        db.pragma('journal_mode = WAL');
-        if (config.migrate !== false) migrate(db);
+        if (!readonly) db.pragma('journal_mode = WAL');
+        if (!readonly && config.migrate !== false) migrate(db);
         return db;
     } catch (error) {
         db.close();

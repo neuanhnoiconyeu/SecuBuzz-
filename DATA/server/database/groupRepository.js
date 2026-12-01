@@ -546,6 +546,13 @@ function createGroupRepository(db) {
             if (!getVisibleGroup(id)) return null;
             return db.prepare('SELECT membership_revision FROM GroupExtensions WHERE conversation_id=?').get(id).membership_revision;
         }),
+        voiceRoomRole:readFunction((id,user) => db.prepare(`SELECT m.role FROM ConversationMembers m JOIN GroupExtensions g USING(conversation_id)
+            JOIN Conversations c USING(conversation_id) WHERE c.kind='group' AND c.origin='authenticated' AND c.archived_at IS NULL
+            AND m.conversation_id=? AND m.user_id=? AND m.left_at IS NULL`).get(id,user)?.role ?? null),
+        voiceRoomIds:readFunction(user => db.prepare(`SELECT r.room_id FROM VoiceRooms r JOIN GroupExtensions g ON g.conversation_id=r.group_id
+            JOIN Conversations c ON c.conversation_id=r.group_id JOIN ConversationMembers m ON m.conversation_id=r.group_id
+            WHERE c.kind='group' AND c.origin='authenticated' AND c.archived_at IS NULL AND r.deleted_at IS NULL
+            AND m.user_id=? AND m.left_at IS NULL ORDER BY r.created_at,r.room_id`).all(user).map(row=>row.room_id)),
         // Realtime room grants: active, authenticated, unarchived groups of the actor.
         realtimeGroupIds:readFunction(actor => {
             identifier(actor);

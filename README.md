@@ -1,4 +1,4 @@
-# Yahoo! Security Messenger 2.0
+# SecuBuzz
 
 **A 2000s Retro DevSecOps Communication Platform with AI-Powered Intelligence**
 
@@ -25,7 +25,7 @@ storage relocation, backups, port conflicts and container replacement recovery.
 
 ## Project Overview
 
-Yahoo! Security Messenger combines a Retro Modern messenger demo with implemented Socket.IO calling/realtime modules, LiveKit media adapters, and DB5/DB6 group and attachment APIs. Production identity, authorization, CSRF and messaging-key services still require integration; the local SecureBot remains a scripted demo.
+SecuBuzz combines a Retro Modern messenger demo with implemented Socket.IO calling/realtime modules, LiveKit media adapters, and DB5/DB6 group and attachment APIs. Production identity, authorization, CSRF and messaging-key services still require integration; the local SecureBot remains a scripted demo.
 
 This is a love letter to dial-up internet culture, reimagined through the lens of contemporary cybersecurity—where retro UI meets intelligent threat intelligence.
 
@@ -172,7 +172,7 @@ MIT License - See LICENSE file for details.
 
 **Event**: Kiroween Hackathon 2026  
 **Tracks**: Resurrection | Frankenstein  
-**Team**: Yahoo! Security Messenger Contributors
+**Team**: SecuBuzz Contributors
 
 For questions or contributions, please open an issue or contact the team.
 
@@ -268,25 +268,35 @@ Actual V2 baseline/updated screenshots and browser evidence are in `artifacts/ui
 
 ## Brand identity and logo usage
 
-The product name is **Yahoo! Security Messenger 2.0**. `BrandLogo` and `BrandIcon` in `client/src/components/branding` provide full, compact, and icon-only variants with `sm`, `md`, and `lg` sizes. Informative variants have an accessible name; use `decorative` when a parent control or adjacent text already supplies it. Next.js serves responsive optimized images while preserving the source assets. Preserve image proportions and the supplied artwork. Dark Mode applies a restrained CSS tonal adjustment to the full wordmark for readability; its transparent source asset, geometry, lettering, and icon remain unchanged.
+The product name is **SecuBuzz**, and the user-facing ambient design is **SecuBuzz Ambient**. The
+primary wordmark is **SECUBUZZ**, rendered in Bungee over Space Grotesk body copy. The product mark
+and mascot are the **original purple ghost-with-headphones artwork**
+(`client/public/afterlife/ghost-mascot.png`), restored exactly as authored — no redraw, recolor or
+simplification. The original favicon and application-icon artwork were restored from the pre-redesign
+checkpoint; no new logo concepts are included.
 
-The compact navigation logo already has HTML text beside the original purple icon. Its **Yahoo! Security** name uses Bungee 400; **Messenger 2.0** remains a smaller Space Grotesk subtitle. The desktop-style title bar uses Bungee for both text spans, forming the full application title at 12px. Branding shares the existing display family rather than loading another font or altering image lettering. The title stays on one line, with an ellipsis fallback in very narrow windows; the established icon-only mobile navigation and accessible home-link name are preserved.
+`BrandLogo`, `BrandIcon`, `SecuBuzzMark`, `SecuBuzzLogo`, `SecuBuzzMascot` and
+`SecuBuzzAppIcon` live in `client/src/components/branding`. They display the original ghost artwork
+and the Bungee SECUBUZZ wordmark, are theme aware, and support full/compact/icon variants with
+`sm`/`md`/`lg` sizes. Static assets are documented in
+[ASSETS.md](client/public/branding/ASSETS.md); rationale is in
+[docs/brand-identity.md](docs/brand-identity.md).
 
-| Variant | Artwork and use |
+| Variant | Use |
 | --- | --- |
-| Full | The unchanged `public/branding/yahoo-security-logo-source.png`, including the original lettering, subtitle, chat symbol, and shield. Use on welcome/empty-state surfaces; `--brand-artwork-filter` adapts its dark lettering to Charcoal without adding a rectangular backing. |
-| Compact | The detailed transparent icon with a short readable product label. Use in the window header and desktop application navigation. |
-| Icon | The detailed transparent chat/security symbol for mobile navigation and small application identity areas. The simplified true-vector `favicon.svg` is intended for favicon-sized rendering. |
+| Full | Original ghost mark + SECUBUZZ wordmark for the login/registration brand area. |
+| Compact | Original ghost mark with the wordmark for headers and documentation. |
+| Icon | Original ghost artwork for the navigation rail and small identity areas. |
 
-Favicon PNGs are supplied at 16px and 32px, with a 180px Apple touch icon. They are rendered from the authored vector; they are not renamed or embedded raster SVGs. The original source and detailed icon are raster artwork. Asset dimensions, source checksum, provenance, limitations, and the exact built-in image-generation edit prompt are documented in [ASSETS.md](client/public/branding/ASSETS.md).
-
-Future Friends and AI Hub screens should keep the compact/icon application identity in shared navigation and retain their own section labels. Future authentication and About views can use the full variant. Application branding never replaces user/contact avatars, and the shield artwork does not indicate that multi-user E2EE is established.
-
-Branding before/after screenshots and browser evidence are in `artifacts/branding/`.
+Favicons (ICO + 16/32 PNG) and the Apple touch icon use the original ghost-with-headphones artwork,
+resized onto transparent squares (no redraw). The original ghost
+mascot floats with its existing animation and ambient halo. Internal `afterlife` identifiers (CSS
+variables, component names, asset namespace, encryption namespaces) are preserved for compatibility;
+only visible product text is SecuBuzz. Visible AFTERLIFE branding is not restored.
 
 ## Appearance and adaptive themes
 
-Open **Your profile → Appearance** to select **Light**, **Dark**, or **System**. Appearance applies immediately and is independent of profile Edit/Save/Cancel. Light retains the Yahoo lavender palette; Dark uses layered Midnight Charcoal surfaces with restrained purple accents. The selected native radio, border, icon, and text make the preference visible without relying on color alone.
+Open **Your profile → Appearance** to select **Light**, **Dark**, or **System**. Appearance applies immediately and is independent of profile Edit/Save/Cancel. Light retains the lavender palette; Dark uses layered Midnight Charcoal surfaces with restrained purple accents. The selected native radio, border, icon, and text make the preference visible without relying on color alone.
 
 `client/src/theme` owns the preference, resolved theme, update action, browser-storage helpers, and pre-hydration initialization. The root layout mounts one `ThemeProvider`. `useTheme()` exposes `preference`, `resolvedTheme`, and `setPreference`; components use semantic variables rather than branching on the active theme. The default is System. A synchronous head script resolves the theme before paint; only the root HTML attributes it changes receive hydration-warning suppression. Component markup retains normal hydration checking.
 
@@ -300,7 +310,7 @@ Current baseline and themed screenshots, browser evidence, and motion captures a
 
 ## Typography: Bungee × Space Grotesk
 
-Space Grotesk is the primary interface font. Bungee defines the display hierarchy through the shared `.display-heading` class: **Messages**, **Security**, conversation titles, empty states, modal titles, profile/settings headings, and security section headings. The compact branding name, full title-bar text, and **BUZZ!** share that same Bungee family and weight declaration. The lettering embedded inside the logo artwork is unchanged.
+Space Grotesk is the primary interface font. Bungee defines the display hierarchy through the shared `.display-heading` class: **Messages**, **Security**, conversation titles, empty states, modal titles, profile/settings headings, and security section headings. The compact branding name, full title-bar text, and **BUZZ!** share that same Bungee family and weight declaration. The SECUBUZZ wordmark uses Bungee (display) while body copy uses Space Grotesk.
 
 | Role | Family / weight | Size |
 | --- | --- | --- |

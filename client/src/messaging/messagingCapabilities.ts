@@ -35,3 +35,14 @@ export const REAL_ACCOUNT_MESSAGING_CAPABILITIES: MessagingCapabilities = Object
   pin: true, reactions: true, attachments: true, voiceMessages: true,
   directCalls: (process.env.NEXT_PUBLIC_DIRECT_CALLS_ENABLED ?? process.env.NEXT_PUBLIC_LIVEKIT_ENABLED) === 'true' && Boolean(process.env.NEXT_PUBLIC_LIVEKIT_URL), buzz: true,
 });
+
+// Group messaging keeps its own group E2EE transport (per-epoch AES-256-GCM with HPKE wraps).
+// Reply references are inside the shared encrypted body. Delete for Me stays a browser-profile preference, Unsend uses the
+// group sender-authorized removal API, and voice rooms (not private calls) are the group
+// realtime-audio surface.
+export const GROUP_MESSAGING_CAPABILITIES: MessagingCapabilities = Object.freeze({
+  sendMessages: true, retryMessages: true, emoji: true,
+  reply: true, forward: true, edit: true, deleteForMe: true, unsendForEveryone: true,
+  pin: true, reactions: true, attachments: true, voiceMessages: true,
+  directCalls: false, buzz: false,
+});

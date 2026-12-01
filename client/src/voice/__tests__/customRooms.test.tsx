@@ -58,7 +58,8 @@ test('create, reload and owner rename/delete reuse the existing room list/dialog
 test('joining a custom room uses one existing connection; duplicate join, mute and leaving clean up tracks',async()=>{
  show();await create();fireEvent.click(screen.getByRole('button',{name:'Join room'}));
  await screen.findByRole('button',{name:'Mute microphone'});expect(media.connect).toHaveBeenCalledTimes(1);
- expect(screen.getByRole('list',{name:'Room participants'}).children).toHaveLength(1);
+ expect(document.querySelectorAll('.voice-participant-tile')).toHaveLength(1);
+ expect(screen.queryByRole('list',{name:'Room participants'})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Mute microphone'}));await screen.findByRole('button',{name:'Unmute microphone'});
  fireEvent.click(screen.getByRole('button',{name:'Unmute microphone'}));await screen.findByRole('button',{name:'Mute microphone'});
  fireEvent.click(screen.getByRole('button',{name:'Leave room'}));await screen.findByRole('button',{name:'Join room'});

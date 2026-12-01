@@ -1,5 +1,6 @@
 import type { SecureMessagingSession } from '@/security/e2ee/session';
 import type { SecureRealtimeWorkspace } from '@/realtime/SecureRealtimeWorkspace';
+import type { GroupMessagingSession } from '@/groups/groupSession';
 import type { ChatMessage, MessageAttachment } from './messageModel';
 import { decodeAuthenticatedContent, encodeAuthenticatedContent, type AuthenticatedContent, type ForwardOperationReference } from './authenticatedContent';
 import { AuthenticatedAttachments } from './authenticatedAttachments';
@@ -31,7 +32,8 @@ export class AuthenticatedForwarding {
   private operations = new Map<string, Operation>();
   private locks = new Set<string>();
   private accepted = new Set<string>();
-  constructor(private session: SecureMessagingSession, private live?: SecureRealtimeWorkspace) {}
+  constructor(private session: SecureMessagingSession, private live?: SecureRealtimeWorkspace,
+    private group?: { session: GroupMessagingSession; includes(id: string): boolean }) {}
 
   release = (id: string) => {
     const operation = this.operations.get(id); if (!operation) return;
@@ -43,11 +45,18 @@ export class AuthenticatedForwarding {
   dispose = () => { for (const id of this.operations.keys()) this.release(id); };
 
   private async permitted(cid: string): Promise<void> {
+    if (this.group?.includes(cid)) {
+      const state = await this.group.session.api.state(cid);
+      if (state.conversationId !== cid || !state.participantIds.includes(this.session.api.session.actor.id)) throw new Error('Group unavailable.');
+      return;
+    }
     const c = await this.session.api.getConversation(cid), actor = this.session.api.session.actor.id;
     if (c.id !== cid || c.type !== 'direct' || !c.interactionAllowed || c.participants.length !== 2 || !c.participants.some(p => p.id === actor)) throw new Error('Conversation unavailable.');
   }
   private async deliver(cid: string, payload: string | MediaPayload, operation: ForwardOperationReference, name: string, mode: 'live' | 'rest') {
     await this.permitted(cid);
+    const group = this.group?.includes(cid) ? this.group.session : undefined;
+    const retry = () => group ? group.retryPending(cid) : this.live ? this.live.retry(cid, mode, () => {}) : this.session.retryPending(cid);
     const assertActive = () => { if (typeof payload !== 'string' && payload.signal.aborted) throw new MediaForwardError('Forwarding was cancelled.'); };
     const matches = (text: string, id: string) => typeof payload === 'string' ? text === payload : payload.matches(text, id);
     assertActive();
@@ -57,17 +66,16 @@ export class AuthenticatedForwarding {
     // clearing its pending envelope succeeded before a later history refresh failed.
     let cursor: string | undefined;
     for (let page = 0; page < 200; page++) {
-      const history = await this.session.history(cid, cursor);
+      const history = await (group ? group.history(cid, cursor) : this.session.history(cid, cursor));
       for (const row of history.items) {
         if (row.message.conversationId !== cid || row.message.senderId !== this.session.api.session.actor.id || row.error || row.text === null) continue;
         const content = decodeAuthenticatedContent(row.text);
         if (content?.operation?.id !== operation.id || content.operation.part !== operation.part) continue;
         if (!matches(row.text, row.message.id) || row.message.state !== 'active') throw new Error('Forward operation conflict.');
         assertActive();
-        const outstanding = await this.session.pending(cid);
+        const outstanding = await (group ? group.pending(cid) : this.session.pending(cid));
         if (outstanding?.id === row.message.id) {
-          if (this.live) await this.live.retry(cid, mode, () => {});
-          else await this.session.retryPending(cid);
+          await retry();
         }
         this.accepted.add(step);
         return;
@@ -76,17 +84,22 @@ export class AuthenticatedForwarding {
       if (page === 199) throw new Error('History reconciliation incomplete.');
       cursor = history.nextCursor;
     }
-    const pending = await this.session.pending(cid);
+    const groupPending = group && await group.pending(cid);
+    const directPending = !group ? await this.session.pending(cid) : undefined;
+    const pending = groupPending ?? directPending;
     if (pending) {
       // Never consume another composer draft or operation's pending message.
-      if (pending.senderId !== this.session.api.session.actor.id || pending.conversationId !== cid || !matches(await this.session.decryptIncoming(pending), pending.id)) throw new Error('Another message is awaiting confirmation.');
+      if (pending.senderId !== this.session.api.session.actor.id || pending.conversationId !== cid) throw new Error('Another message is awaiting confirmation.');
+      const text = groupPending && group ? await group.decryptIncoming(groupPending) : await this.session.decryptIncoming(directPending!);
+      if (!matches(text, pending.id)) throw new Error('Another message is awaiting confirmation.');
       assertActive();
-      const result = this.live ? await this.live.retry(cid, mode, () => {}) : await this.session.retryPending(cid);
+      const result = await retry();
       if (!result) throw new Error('Message confirmation is still unavailable.');
     } else {
       const prepared = typeof payload === 'string' ? { text: payload, messageId: undefined } : await payload.build();
       assertActive(); await this.permitted(cid); assertActive();
-      if (this.live) await this.live.send(cid, name, prepared.text, mode, () => {}, prepared.messageId);
+      if (group) await group.send(cid, name, prepared.text, prepared.messageId);
+      else if (this.live) await this.live.send(cid, name, prepared.text, mode, () => {}, prepared.messageId);
       else if (prepared.messageId) await this.session.send(cid, name, prepared.text, undefined, () => {}, prepared.messageId);
       else await this.session.send(cid, name, prepared.text);
     }
@@ -94,14 +107,15 @@ export class AuthenticatedForwarding {
   }
 
   private async verifySource(source: ChatMessage) {
+    const group = this.group?.includes(source.conversationId) ? this.group.session : undefined;
     let cursor: string | undefined;
     for (let page = 0; page < 200; page++) {
-      const history = await this.session.history(source.conversationId, cursor);
+      const history = await (group ? group.history(source.conversationId, cursor) : this.session.history(source.conversationId, cursor));
       const row = history.items.find(row => row.message.id === source.id && row.message.conversationId === source.conversationId);
       if (row) {
-        const content = row.text !== null && !row.error && row.message.state === 'active' && row.message.encryption?.version === 2 && decodeAuthenticatedContent(row.text);
-        const items = content && content.attachments?.map(m => ({ encrypted: m } as MessageAttachment));
-        if (!content || !items || row.message.senderId !== source.senderId || content.text !== source.content ||
+        const content = row.text !== null && !row.error && row.message.state === 'active' && row.message.encryption?.version === (group ? 3 : 2) && decodeAuthenticatedContent(row.text);
+        const items = content ? (content.attachments ?? []).map(m => ({ encrypted: m } as MessageAttachment)) : [];
+        if (!content || row.message.senderId !== source.senderId || content.text !== source.content ||
           JSON.stringify(manifestIdentity(items)) !== JSON.stringify(manifestIdentity(mediaItems(source))) ||
           content.voice?.durationSeconds !== source.voice?.durationSeconds || content.voice?.attachmentId !== source.voice?.attachment?.id) break;
         return;
@@ -162,7 +176,7 @@ export class AuthenticatedForwarding {
       messageText = media ? '' : encodeAuthenticatedContent({ text: source.content, forwarded: true, operation: { id: operationId, part: 'message' } });
       if (note.trim()) noteText = encodeAuthenticatedContent({ text: note.trim(), operation: { id: operationId, part: 'note' } });
       await this.permitted(source.conversationId);
-      if (media) await this.verifySource(source);
+      if (media || this.group?.includes(source.conversationId)) await this.verifySource(source);
     } catch { return { failed: targets, noteFailed, ...(media ? { errors: Object.fromEntries(targets.map(id => [id, 'The original media message is unavailable or cannot be verified. Refresh and check your access and device keys.'])) } : {}) }; }
     for (const cid of targets) {
       if (this.locks.has(cid)) { failed.push(cid); continue; }

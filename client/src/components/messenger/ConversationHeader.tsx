@@ -13,6 +13,9 @@ import { CONVERSATION_THEMES, type ConversationThemeId } from '../../../../share
 export type { ConversationType } from '@/conversations/conversationModel';
 
 export interface ConversationCustomizationProps {
+  viewerId: string;
+  updatedAt?: string;
+  conversationId: string;
   themeId: ConversationThemeId;
   participants: readonly { id: string; displayName: string; username: string; nickname?: string }[];
   canEdit: boolean;
@@ -34,6 +37,10 @@ export interface ConversationHeaderProps {
   /** Only the identity group transitions; message history and disclosures remain mounted. */
   transitionKey?: string;
   onBackToConversations?: () => void;
+  backButtonLabel?: string;
+  backButtonRef?: Ref<HTMLButtonElement>;
+  subtitle?: string;
+  actions?: ReactNode;
   onStartCall?(kind: DirectCallKind): void;
   callDisabled?: boolean;
   callTarget?: { conversationId: string; peer: DirectCallPeer };
@@ -67,6 +74,10 @@ export function ConversationHeader({
   headingRef,
   transitionKey,
   onBackToConversations,
+  backButtonLabel = 'Back to conversations',
+  backButtonRef,
+  subtitle,
+  actions,
   onStartCall,
   callDisabled = false,
   callTarget,
@@ -89,7 +100,6 @@ export function ConversationHeader({
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const settingsPanel = useRef<HTMLDivElement>(null);
   const settingsId = useId();
-  const [nicknameDrafts, setNicknameDrafts] = useState<Record<string, string>>({});
   const closeSettings = useCallback((restoreFocus = false) => {
     setSettingsOpen(false);
     if (restoreFocus) settingsTrigger.current?.focus({ preventScroll: true });
@@ -100,10 +110,6 @@ export function ConversationHeader({
     else if (securityOpen) securityPanel.current?.focus({ preventScroll: true });
     else if (settingsOpen) settingsPanel.current?.focus({ preventScroll: true });
   }, [active, securityOpen, settingsOpen, closeSecurity, closeSettings]);
-  useEffect(() => {
-    if (!settingsOpen || !customization) return;
-    setNicknameDrafts(Object.fromEntries(customization.participants.map(p => [p.id, p.nickname ?? ''])));
-  }, [settingsOpen, customization]);
   const localEncryptionLabel = !securityStatus
     ? 'Preparing local encryption'
     : securityStatus.localEncryptionAvailable
@@ -137,13 +143,13 @@ export function ConversationHeader({
     <div className="chat-toolbar">
       <div className="contact-presence" key={transitionKey}>
         {onBackToConversations && (
-          <button type="button" className="mobile-chat-back" onClick={onBackToConversations} aria-label="Back to conversations">
+          <button ref={backButtonRef} type="button" className="mobile-chat-back" onClick={onBackToConversations} aria-label={backButtonLabel}>
             <ChevronLeft size={21} aria-hidden="true" />
           </button>
         )}
         <Avatar name={name} {...(avatarUrl ? { src: avatarUrl } : {})} {...(presence ? { status: presence } : {})} size="md" />
         <div className="contact-copy">
-          <p className={`chat-contact-eyebrow${type === 'direct' ? ' sr-only' : ''}`}>{conversationTypeLabel[type]}</p>
+          <p className={`chat-contact-eyebrow${type === 'direct' ? ' sr-only' : ''}`}>{subtitle ?? conversationTypeLabel[type]}</p>
           <h1 ref={headingRef} tabIndex={-1} title={name} className="chat-title-heading contact-name display-heading display-heading--conversation"><span className="sr-only">Chat with </span>{name}</h1>
           <div className="contact-details">
             {presence && <Badge status={presence} announce={Boolean(securePresentation)} aria-label={securePresentation ? 'Contact presence' : undefined}>{presenceLabel[presence]}</Badge>}
@@ -178,60 +184,16 @@ export function ConversationHeader({
               {customization.error && <p role="alert" className="conversation-settings-error">{customization.error}</p>}
               <div className="conversation-theme-section" role="group" aria-label="Chat theme">
                 <p className="conversation-settings-heading">Chat theme &amp; quick emoji</p>
-                <div className="conversation-theme-grid">
-                  {CONVERSATION_THEMES.map(theme => (
-                    <button key={theme.id} type="button"
-                      className={`conversation-theme-option ${customization.themeId === theme.id ? 'is-selected' : ''}`}
-                      data-theme-choice={theme.id}
-                      aria-pressed={customization.themeId === theme.id}
-                      disabled={!customization.canEdit || Boolean(customization.saving)}
-                      onClick={() => customization.onChangeTheme(theme.id)}>
-                      <span className={`conversation-theme-swatch conversation-theme-swatch--${theme.id}`} aria-hidden="true" />
-                      <span>{theme.label}</span>
-                      <span aria-hidden="true">{theme.quickEmoji}</span>
-                    </button>
-                  ))}
-                </div>
+                <ConversationThemeOptions themeId={customization.themeId} disabled={!customization.canEdit || Boolean(customization.saving)}
+                  onChange={customization.onChangeTheme} />
               </div>
-              <form className="conversation-nicknames-form" aria-label="Conversation nicknames" onSubmit={event => {
-                event.preventDefault();
-                const next: Record<string, string | null> = {};
-                for (const participant of customization.participants) {
-                  const trimmed = (nicknameDrafts[participant.id] ?? '').trim();
-                  next[participant.id] = trimmed ? trimmed : null;
-                }
-                void customization.onSaveNicknames(next);
-              }}>
-                <p className="conversation-settings-heading">Nicknames</p>
-                {customization.participants.map(participant => (
-                  <div key={participant.id} className="conversation-nickname-row">
-                    <label htmlFor={`${settingsId}-nick-${participant.id}`}>
-                      {participant.displayName} <small>(@{participant.username})</small>
-                    </label>
-                    <div className="conversation-nickname-input-row">
-                      <input id={`${settingsId}-nick-${participant.id}`} type="text" maxLength={40}
-                        placeholder={participant.displayName}
-                        value={nicknameDrafts[participant.id] ?? ''}
-                        disabled={!customization.canEdit || Boolean(customization.saving)}
-                        onChange={event => setNicknameDrafts(prev => ({ ...prev, [participant.id]: event.target.value }))} />
-                      {(nicknameDrafts[participant.id] ?? '').trim() && (
-                        <Button type="button" size="sm" variant="ghost"
-                          aria-label={`Clear nickname for ${participant.displayName}`}
-                          disabled={!customization.canEdit || Boolean(customization.saving)}
-                          onClick={() => setNicknameDrafts(prev => ({ ...prev, [participant.id]: '' }))}>
-                          Clear
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                <Button type="submit" size="sm" disabled={!customization.canEdit || Boolean(customization.saving)} loading={Boolean(customization.saving)}>
-                  Save nicknames
-                </Button>
-              </form>
+              {settingsOpen && <ConversationNicknameForm
+                key={JSON.stringify([customization.viewerId, customization.conversationId])}
+                customization={customization} idPrefix={settingsId} /> }
             </div>
           </div>
         )}
+        {actions}
         <div className="conversation-security-details">
           <Button ref={securityTrigger} variant="ghost" className="conversation-security-summary"
             aria-label={securityActionLabel} title={securityActionLabel} aria-haspopup="dialog" data-security-state={securityState}
@@ -269,5 +231,94 @@ export function ConversationHeader({
         </div>
       </div>
     </div>
+  );
+}
+
+
+/** One editing session: server values initialize on open or viewer/conversation switch.
+ * Refetches never overwrite drafts; only an acknowledged save advances their baseline. */
+export function ConversationThemeOptions({ themeId, disabled, onChange }: {
+  themeId: ConversationThemeId; disabled: boolean; onChange(id: ConversationThemeId): void;
+}) {
+  return <div className="conversation-theme-grid">
+    {CONVERSATION_THEMES.map(theme => <button key={theme.id} type="button"
+      className={`conversation-theme-option ${themeId === theme.id ? 'is-selected' : ''}`}
+      data-theme-choice={theme.id} aria-pressed={themeId === theme.id} disabled={disabled} onClick={() => onChange(theme.id)}>
+      <span className={`conversation-theme-swatch conversation-theme-swatch--${theme.id}`} aria-hidden="true" />
+      <span>{theme.label}</span><span aria-hidden="true">{theme.quickEmoji}</span>
+    </button>)}
+  </div>;
+}
+
+export function ConversationNicknameForm({ customization, idPrefix, group = false }: { customization: ConversationCustomizationProps; idPrefix: string; group?: boolean }) {
+  const [formState, setFormState] = useState(() => {
+    const values = Object.fromEntries(customization.participants.map(p => [p.id, p.nickname ?? '']));
+    return { drafts: values, saved: values, serverVersion: customization.updatedAt ?? '' };
+  });
+  useEffect(() => {
+    if (!customization.updatedAt) return;
+    setFormState(current => {
+      if (customization.updatedAt! <= current.serverVersion) return current;
+      const drafts = { ...current.drafts }, saved = { ...current.saved };
+      for (const participant of customization.participants) {
+        const incoming = participant.nickname ?? '';
+        if (drafts[participant.id] === saved[participant.id]) drafts[participant.id] = incoming;
+        saved[participant.id] = incoming;
+      }
+      return { drafts, saved, serverVersion: customization.updatedAt! };
+    });
+  }, [customization.participants, customization.updatedAt]);
+  const saveNicknames = async (next: Record<string, string | null>, submitted: Record<string, string>) => {
+    if (!await customization.onSaveNicknames(next)) return;
+    setFormState(current => {
+      const saved = { ...current.saved }, drafts = { ...current.drafts };
+      for (const [id, nickname] of Object.entries(next)) {
+        saved[id] = nickname ?? '';
+        // Preserve any newer input if the caller allows edits while a request is pending.
+        if (drafts[id] === submitted[id]) drafts[id] = saved[id];
+      }
+      return { ...current, saved, drafts };
+    });
+  };
+  return (
+  <form className="conversation-nicknames-form" aria-label="Conversation nicknames" onSubmit={event => {
+    event.preventDefault();
+    const next: Record<string, string | null> = {};
+    for (const participant of customization.participants) {
+      const trimmed = (formState.drafts[participant.id] ?? '').trim();
+      if (trimmed !== (formState.saved[participant.id] ?? '').trim()) {
+        next[participant.id] = trimmed || null;
+      }
+    }
+    if (Object.keys(next).length) void saveNicknames(next, formState.drafts);
+  }}>
+    <p className="conversation-settings-heading">Nicknames</p>
+    <p className="conversation-security-note">Everyone in this conversation sees these nicknames. Account names and profiles stay unchanged.{!group && ' Changes appear in chat history.'}</p>
+    {customization.participants.map(participant => (
+      <div key={participant.id} className="conversation-nickname-row">
+        <label htmlFor={`${idPrefix}-nick-${participant.id}`}>
+          {participant.displayName} <small>(@{participant.username})</small>
+        </label>
+        <div className="conversation-nickname-input-row">
+          <input id={`${idPrefix}-nick-${participant.id}`} type="text" maxLength={40}
+            placeholder={participant.displayName}
+            value={formState.drafts[participant.id] ?? ''}
+            disabled={!customization.canEdit || Boolean(customization.saving)}
+            onChange={event => setFormState(prev => ({ ...prev, drafts: { ...prev.drafts, [participant.id]: event.target.value } }))} />
+          {(formState.drafts[participant.id] ?? '').trim() && (
+            <Button type="button" size="sm" variant="ghost"
+              aria-label={`Clear nickname for ${participant.displayName}`}
+              disabled={!customization.canEdit || Boolean(customization.saving)}
+              onClick={() => setFormState(prev => ({ ...prev, drafts: { ...prev.drafts, [participant.id]: '' } }))}>
+              Clear
+            </Button>
+          )}
+        </div>
+      </div>
+    ))}
+    <Button type="submit" size="sm" disabled={!customization.canEdit || Boolean(customization.saving)} loading={Boolean(customization.saving)}>
+      Save nicknames
+    </Button>
+  </form>
   );
 }

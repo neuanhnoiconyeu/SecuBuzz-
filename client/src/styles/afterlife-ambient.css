@@ -1,0 +1,236 @@
+/* SecuBuzz Ambient — decorative workspace atmosphere (visual polish only).
+ *
+ * Pure CSS: layered gradients, pseudo-elements and compositor-friendly transform/opacity
+ * animations. No WebGL, canvas, JS animation frames or new dependencies. Every decorative
+ * layer is pointer-events:none and clipped by its host so it can never add scroll or shift
+ * layout. User-selected conversation themes (`data-chat-theme` ≠ 'default') are untouched.
+ * Reduced-motion hardening lives at the bottom (globals.css already disables animations).
+ */
+
+:root {
+  --aa-aurora-a: rgba(178, 134, 226, 0.30);
+  --aa-aurora-b: rgba(150, 168, 230, 0.24);
+  --aa-aurora-c: rgba(206, 176, 232, 0.22);
+  --aa-particle: rgba(120, 92, 172, 0.30);
+  --aa-grid: rgba(120, 96, 160, 0.11);
+  --aa-vignette: rgba(120, 100, 150, 0.10);
+  --aa-halo: rgba(150, 100, 210, 0.26);
+  --aa-opacity-active: 0.42;
+  --aa-opacity-rich: 0.80;
+}
+
+:root[data-theme='dark'] {
+  --aa-aurora-a: rgba(139, 92, 246, 0.34);
+  --aa-aurora-b: rgba(76, 44, 140, 0.32);
+  --aa-aurora-c: rgba(52, 28, 96, 0.30);
+  --aa-particle: rgba(198, 176, 255, 0.60);
+  --aa-grid: rgba(170, 148, 224, 0.12);
+  --aa-vignette: rgba(5, 4, 10, 0.60);
+  --aa-halo: rgba(150, 100, 245, 0.42);
+  --aa-opacity-active: 0.55;
+  --aa-opacity-rich: 0.95;
+}
+
+@keyframes aa-aurora-drift {
+  0% { transform: translate3d(-2.5%, -1.5%, 0) scale(1.02); }
+  100% { transform: translate3d(3%, 2.5%, 0) scale(1.07); }
+}
+@keyframes aa-particle-drift {
+  0% { transform: translate3d(0, 1.6%, 0); }
+  100% { transform: translate3d(-1.6%, -2.6%, 0); }
+}
+@keyframes aa-halo-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.9; transform: scale(1.06); }
+}
+
+/* ---------------------------------------------------- active conversation canvas */
+/* Covers Direct and Group chat: both render a `.chat-window` with data-chat-theme. */
+.chat-window[data-chat-theme='default'] {
+  position: relative;
+  isolation: isolate;
+}
+.chat-window[data-chat-theme='default']::before {
+  content: '';
+  position: absolute;
+  inset: -22%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(40% 46% at 22% 16%, var(--aa-aurora-a), transparent 72%),
+    radial-gradient(46% 52% at 82% 30%, var(--aa-aurora-b), transparent 74%),
+    radial-gradient(52% 60% at 58% 96%, var(--aa-aurora-c), transparent 76%),
+    radial-gradient(ellipse at 50% 42%, transparent 48%, var(--aa-vignette) 100%);
+  opacity: var(--aa-opacity-active);
+  animation: aa-aurora-drift var(--motion-ambient-slow) var(--motion-ease-in-out) infinite alternate;
+  will-change: transform;
+}
+.chat-window[data-chat-theme='default']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 12% 24%, var(--aa-particle) 0 1.4px, transparent 2px),
+    radial-gradient(circle at 27% 68%, var(--aa-particle) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 41% 34%, var(--aa-particle) 0 1.6px, transparent 2.2px),
+    radial-gradient(circle at 57% 79%, var(--aa-particle) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 70% 26%, var(--aa-particle) 0 1.3px, transparent 2px),
+    radial-gradient(circle at 84% 58%, var(--aa-particle) 0 1.1px, transparent 1.8px),
+    radial-gradient(circle at 92% 18%, var(--aa-particle) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 66% 90%, var(--aa-particle) 0 1.2px, transparent 1.9px),
+    radial-gradient(circle at 1px 1px, var(--aa-grid) 1px, transparent 1.7px);
+  background-size: auto, auto, auto, auto, auto, auto, auto, auto, 28px 28px;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  opacity: var(--aa-opacity-active);
+  animation: aa-particle-drift 34s var(--motion-ease-in-out) infinite alternate;
+  will-change: transform;
+}
+
+/* Empty states are richer: a brighter aura and a soft halo behind the mascot. */
+.chat-window[data-chat-theme='default']:has(.al3-empty-mascot)::before {
+  opacity: var(--aa-opacity-rich);
+  background:
+    radial-gradient(30% 26% at 50% 36%, var(--aa-halo), transparent 70%),
+    radial-gradient(40% 46% at 22% 16%, var(--aa-aurora-a), transparent 72%),
+    radial-gradient(46% 52% at 82% 30%, var(--aa-aurora-b), transparent 74%),
+    radial-gradient(52% 60% at 58% 96%, var(--aa-aurora-c), transparent 76%);
+}
+.chat-window[data-chat-theme='default']:has(.al3-empty-mascot)::after {
+  opacity: var(--aa-opacity-rich);
+}
+
+/* --------------------------------------------- in-conversation empty atmosphere */
+.chat-window[data-chat-theme='default'] .chat-empty-atmosphere {
+  background-color: color-mix(in srgb, var(--color-empty) 72%, transparent);
+  background-image:
+    radial-gradient(circle at 14% 22%, var(--aa-particle) 0 1.6px, transparent 2.2px),
+    radial-gradient(circle at 33% 64%, var(--aa-particle) 0 1.1px, transparent 1.8px),
+    radial-gradient(circle at 52% 30%, var(--aa-particle) 0 1.7px, transparent 2.3px),
+    radial-gradient(circle at 68% 74%, var(--aa-particle) 0 1.2px, transparent 1.9px),
+    radial-gradient(circle at 83% 40%, var(--aa-particle) 0 1.4px, transparent 2.1px),
+    radial-gradient(circle at 92% 82%, var(--aa-particle) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 1px 1px, var(--aa-grid) 1px, transparent 1.7px);
+  background-size: auto, auto, auto, auto, auto, auto, 24px 24px;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+}
+.chat-window[data-chat-theme='default'] .chat-empty-brand-stage::before {
+  background: radial-gradient(ellipse at 50% 45%, var(--aa-halo), transparent 72%);
+  animation: aa-halo-breathe 9s var(--motion-ease-in-out) infinite;
+}
+
+/* ------------------------------------------------------------- mascot atmosphere */
+.al3-empty-mascot { filter: drop-shadow(0 18px 36px rgba(139, 92, 246, 0.32)); }
+:root[data-theme='dark'] .al3-empty-mascot {
+  filter: drop-shadow(0 20px 42px rgba(150, 100, 245, 0.42)) drop-shadow(0 0 22px rgba(139, 92, 246, 0.22));
+}
+
+/* ---------------------------------------- group workspace (no group selected) */
+.messenger-groups-section { position: relative; isolation: isolate; }
+.messenger-groups-section::before {
+  content: '';
+  position: absolute;
+  inset: -18%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 44% at 20% 18%, var(--aa-aurora-a), transparent 72%),
+    radial-gradient(44% 50% at 82% 28%, var(--aa-aurora-b), transparent 74%),
+    radial-gradient(50% 58% at 60% 94%, var(--aa-aurora-c), transparent 76%),
+    radial-gradient(ellipse at 50% 42%, transparent 50%, var(--aa-vignette) 100%);
+  opacity: var(--aa-opacity-active);
+  animation: aa-aurora-drift var(--motion-ambient-slow) var(--motion-ease-in-out) infinite alternate;
+  will-change: transform;
+}
+.messenger-groups-section::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 16% 26%, var(--aa-particle) 0 1.3px, transparent 2px),
+    radial-gradient(circle at 38% 70%, var(--aa-particle) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 62% 34%, var(--aa-particle) 0 1.5px, transparent 2.1px),
+    radial-gradient(circle at 82% 64%, var(--aa-particle) 0 1.1px, transparent 1.8px),
+    radial-gradient(circle at 1px 1px, var(--aa-grid) 1px, transparent 1.7px);
+  background-size: auto, auto, auto, auto, 30px 30px;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  opacity: var(--aa-opacity-active);
+  animation: aa-particle-drift 38s var(--motion-ease-in-out) infinite alternate;
+  will-change: transform;
+}
+
+/* -------------------------------- demo Messenger empty state (no conversations) */
+.messenger-empty-state {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.messenger-empty-state::before {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(30% 26% at 50% 36%, var(--aa-halo), transparent 70%),
+    radial-gradient(40% 46% at 22% 16%, var(--aa-aurora-a), transparent 72%),
+    radial-gradient(46% 52% at 82% 30%, var(--aa-aurora-b), transparent 74%),
+    radial-gradient(52% 60% at 58% 96%, var(--aa-aurora-c), transparent 76%);
+  opacity: var(--aa-opacity-rich);
+  animation: aa-aurora-drift var(--motion-ambient-slow) var(--motion-ease-in-out) infinite alternate;
+  will-change: transform;
+}
+.messenger-empty-state::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 14% 24%, var(--aa-particle) 0 1.5px, transparent 2.1px),
+    radial-gradient(circle at 34% 66%, var(--aa-particle) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 56% 30%, var(--aa-particle) 0 1.6px, transparent 2.2px),
+    radial-gradient(circle at 74% 72%, var(--aa-particle) 0 1.1px, transparent 1.8px),
+    radial-gradient(circle at 88% 42%, var(--aa-particle) 0 1.3px, transparent 2px),
+    radial-gradient(circle at 1px 1px, var(--aa-grid) 1px, transparent 1.7px);
+  background-size: auto, auto, auto, auto, auto, 26px 26px;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  opacity: var(--aa-opacity-rich);
+  animation: aa-particle-drift 36s var(--motion-ease-in-out) infinite alternate;
+  will-change: transform;
+}
+
+/* ------------------------------------------------------------------- responsive */
+@media (max-width: 680px) {
+  .chat-window[data-chat-theme='default']::before { opacity: calc(var(--aa-opacity-active) - 0.14); }
+  .chat-window[data-chat-theme='default']::after { opacity: calc(var(--aa-opacity-active) - 0.06); }
+  .chat-window[data-chat-theme='default']:has(.al3-empty-mascot)::before { opacity: calc(var(--aa-opacity-rich) - 0.12); }
+  .messenger-groups-section::before { opacity: calc(var(--aa-opacity-active) - 0.16); }
+  .messenger-groups-section::after { opacity: calc(var(--aa-opacity-active) - 0.08); }
+}
+
+/* --------------------------------------------------------------- reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .chat-window[data-chat-theme='default']::before,
+  .chat-window[data-chat-theme='default']::after,
+  .chat-window[data-chat-theme='default'] .chat-empty-brand-stage::before,
+  .messenger-groups-section::before,
+  .messenger-groups-section::after,
+  .messenger-empty-state::before,
+  .messenger-empty-state::after {
+    animation: none !important;
+  }
+}
+
+/* -------------------------------------------------------------- forced colors */
+@media (forced-colors: active) {
+  .chat-window[data-chat-theme='default']::before,
+  .chat-window[data-chat-theme='default']::after,
+  .messenger-groups-section::before,
+  .messenger-groups-section::after,
+  .messenger-empty-state::before,
+  .messenger-empty-state::after { display: none; }
+}

@@ -35,12 +35,12 @@ export function SecuBot({ state = 'idle', size = 96, className = '' }: { state?:
   );
 }
 
-/** Liquid-chrome AFTERLIFE wordmark with a restrained secondary line. */
+/** Liquid-chrome SECUBUZZ wordmark with a restrained secondary line. */
 export function ChromeWordmark({ className = '', compact = false }: { className?: string; compact?: boolean }) {
   return (
     <span className={`afterlife-wordmark ${compact ? 'afterlife-wordmark--compact' : ''} ${className}`.trim()}>
-      <span className="afterlife-wordmark__top" data-text="AFTERLIFE">AFTERLIFE</span>
-      <span className="afterlife-wordmark__sub">SECUBUZZ · V3</span>
+      <span className="afterlife-wordmark__top" data-text="SECUBUZZ">SECUBUZZ</span>
+      <span className="afterlife-wordmark__sub">SECURE MESSENGER</span>
     </span>
   );
 }

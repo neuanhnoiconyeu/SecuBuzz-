@@ -53,6 +53,7 @@ export interface MessageComposerProps {
   onTypingStop?(): void;
   onRewriteDraft?(draft: string): void;
   quickEmoji?: string;
+  clearTextWhileSending?: boolean;
 }
 
 export function MessageComposer({
@@ -80,6 +81,7 @@ export function MessageComposer({
   capabilities = DEMO_MESSAGING_CAPABILITIES,
   active = true,
   quickEmoji,
+  clearTextWhileSending = false,
 }: MessageComposerProps) {
   const canAttach = !textOnly && capabilities.attachments;
   const canRecord = !textOnly && capabilities.voiceMessages;
@@ -210,6 +212,11 @@ export function MessageComposer({
     setSendError('');
     setSendFeedback(false);
     onTypingStop?.();
+    const clearedText = clearTextWhileSending && !isQuick && !hasExtras;
+    if (clearedText) {
+      latestValue.current = '';
+      setValue('');
+    }
     try {
       const sentAttachments = !isQuick && attachments.length ? await attachmentDrafts.prepareForSend() : [];
       if (!mounted.current) return;
@@ -239,10 +246,16 @@ export function MessageComposer({
           voice.clearDraft();
         }
         setSendFeedback(true);
-      } else setSendError(textOnly ? 'Your message was not confirmed. Your draft is still here.' : 'The message was not accepted. Your draft is still here.');
+      } else {
+        if (clearedText && latestValue.current === '') setValue(value);
+        setSendError(textOnly ? 'Your message was not confirmed. Your draft is still here.' : 'The message was not accepted. Your draft is still here.');
+      }
     } catch (failure) {
-      if (mounted.current) setSendError(failure instanceof AttachmentUploadError
-        ? failure.message : prepareVoice&&failure instanceof Error?`${failure.message} Your draft is still here.`:'The message was not accepted. Your draft is still here.');
+      if (mounted.current) {
+        if (clearedText && latestValue.current === '') setValue(value);
+        setSendError(failure instanceof AttachmentUploadError
+          ? failure.message : prepareVoice&&failure instanceof Error?`${failure.message} Your draft is still here.`:'The message was not accepted. Your draft is still here.');
+      }
     } finally {
       submitLock.current = false;
       voiceOperation.current=null;

@@ -127,7 +127,9 @@ test.each(['send','retry'] as const)('a confirmed %s remains successful when the
   h.session.history.mockRejectedValue(new ApiError('unavailable'));
   h.session.send.mockResolvedValue(stored);h.session.retryPending.mockResolvedValue(stored);
   const result=operation==='send'?await h.live.send(conversation.id,'Alice','protected attachment manifest','rest',jest.fn(),crypto.randomUUID()):await h.live.retry(conversation.id,'rest',jest.fn());
-  expect(result).toEqual(stored);expect(h.live.getSnapshot().errors[conversation.id]).toBeTruthy();
+  expect(result).toEqual(stored);
+  await flush();
+  expect(h.live.getSnapshot().errors[conversation.id]).toBeTruthy();
   expect(h.session.send).toHaveBeenCalledTimes(operation==='send'?1:0);expect(h.session.retryPending).toHaveBeenCalledTimes(operation==='retry'?1:0);
   h.live.dispose();
 });
@@ -331,4 +333,40 @@ test('revoking an unrelated conversation does not drop a live history fetch for 
   h.session.api.conversations.mockResolvedValue({ items: [conversation, { ...other, interactionAllowed: false }], nextCursor: null }); await h.live.refresh();
   release({ items: [row(2), row()], nextCursor: null }); await syncing;
   expect(h.live.getSnapshot().rows[conversation.id]!.map(r => r.message.id)).toEqual(['wire-1', 'wire-2']); h.live.dispose();
+});
+
+test('user:profile-updated immediately refreshes peer displayName, avatar, and avatarUrl on conversations without extra poll wait', async () => {
+  const h = await setup([]);
+  h.sockets[0]!.fire('user:profile-updated', {
+    userId: 'bob',
+    displayName: 'Bob NewPhoto',
+    avatar: 'rocket',
+    avatarUrl: '/api/users/bob/avatar?v=new777',
+  });
+  const peer = h.live.getSnapshot().conversations[0]!.participants.find(p => p.id === 'bob')!;
+  expect(peer.displayName).toBe('Bob NewPhoto');
+  expect(peer.avatar).toBe('rocket');
+  expect(peer.avatarUrl).toBe('/api/users/bob/avatar?v=new777');
+  h.live.dispose();
+});
+
+test('a conversation refresh begun before a profile event cannot roll back the confirmed avatar', async () => {
+  const h = await setup([]);
+  await flush();
+  type Page = { items: typeof conversation[]; nextCursor: null };
+  let releaseOld!: (value: Page) => void, releaseFresh!: (value: Page) => void;
+  h.session.api.conversations.mockReturnValueOnce(new Promise<Page>(resolve => { releaseOld = resolve; }))
+    .mockReturnValueOnce(new Promise<Page>(resolve => { releaseFresh = resolve; }));
+  const refresh = h.live.refresh();
+  const avatarUrl = '/api/users/bob/avatar?v=new777';
+  h.sockets[0]!.fire('user:profile-updated', { userId: 'bob', displayName: 'Bob', avatar: 'cat', avatarUrl });
+  releaseOld({ items: [conversation], nextCursor: null });
+  await flush();
+  try {
+    expect(h.live.getSnapshot().conversations[0]!.participants.find(person => person.id === 'bob')?.avatarUrl).toBe(avatarUrl);
+  } finally {
+    releaseFresh?.({ items: [{ ...conversation, participants: conversation.participants.map(person => person.id === 'bob' ? { ...person, avatarUrl } : person) }], nextCursor: null });
+    await refresh;
+    h.live.dispose();
+  }
 });

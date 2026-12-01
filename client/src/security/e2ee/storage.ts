@@ -35,6 +35,12 @@ export class BrowserKeyStore {
   put<T>(kind: string, id: string, value: T): Promise<void> {
     return this.transaction('records', 'readwrite', (store, set) => { store.put(value, this.key(kind, id)); set(undefined); });
   }
+  putVerifiedDevices<T extends { deviceKeyId: string }>(devices: readonly T[]): Promise<void> {
+    return this.transaction('records', 'readwrite', (store, set) => {
+      for (const device of devices) store.put(device, this.key('verified-device', device.deviceKeyId));
+      set(undefined);
+    });
+  }
   remove(kind: string, id: string): Promise<void> { return this.transaction('records', 'readwrite', (store, set) => { store.delete(this.key(kind, id)); set(undefined); }); }
   clearPending(conversationId: string, messageId: string): Promise<void> {
     return this.transaction('records', 'readwrite', (store, set) => { const key = this.key('pending', conversationId), r = store.get(key);

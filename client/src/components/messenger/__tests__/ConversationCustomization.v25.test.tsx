@@ -166,3 +166,35 @@ test('SecureConversationPanel updates chat theme, linked quick emoji, and conver
   expect(screen.getByRole('heading', { name: 'Chat with Bobby' })).toBeInTheDocument();
   expect(within(screen.getByRole('navigation', { name: 'Direct conversations' })).getByText('Bobby')).toBeInTheDocument();
 });
+
+test('ProfileDialog View mode Add photo enters edit mode cleanly, Change photo uploads, and Remove photo restores initials fallback', async () => {
+  const baseProfile: UserProfile = {
+    id: 'alice', username: 'alice', displayName: 'Alice Doe', statusMessage: '',
+    avatar: 'initials', presencePreference: 'available', isDemo: false,
+  };
+  const onUploadAvatar = jest.fn(async () => true);
+  const onRemoveAvatar = jest.fn(async () => true);
+  const view = render(
+    <ProfileDialog mode="remote" open onOpenChange={jest.fn()} profile={baseProfile}
+      isLoading={false} isSaving={false} error={null} onRetry={jest.fn()}
+      onSave={jest.fn(async () => true)} onUploadAvatar={onUploadAvatar} onRemoveAvatar={onRemoveAvatar} />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add photo' }));
+  const input = screen.getByLabelText('Upload profile photo') as HTMLInputElement;
+  const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'me.png', { type: 'image/png' });
+  await act(async () => { fireEvent.change(input, { target: { files: [png] } }); });
+  expect(onUploadAvatar).toHaveBeenCalledWith(png);
+
+  // Uploaded photo switches button to Replace photo / Remove photo and View mode shows Change photo
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  view.rerender(
+    <ProfileDialog mode="remote" open onOpenChange={jest.fn()}
+      profile={{ ...baseProfile, avatarUrl: '/api/users/alice/avatar?v=view1' }}
+      isLoading={false} isSaving={false} error={null} onRetry={jest.fn()}
+      onSave={jest.fn(async () => true)} onUploadAvatar={onUploadAvatar} onRemoveAvatar={onRemoveAvatar} />
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Change photo' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove photo' })); });
+  expect(onRemoveAvatar).toHaveBeenCalledTimes(1);
+});

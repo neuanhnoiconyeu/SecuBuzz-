@@ -11,6 +11,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { httpGroupFixture, actorRequest, createClock, openLimiter } = require('./support/groups');
+const { groupEditStatement } = require('../../shared/groupMessageEdits.ts');
+const { groupEnvelopeFingerprint } = require('../../server/src/e2ee/index.ts');
 
 const enabled = Object.freeze({ groupApi: true, groupMessaging: true,
   groups: Object.freeze({ maxMembers: 50, maxPendingInvitationsPerGroup: 20, maxPendingInvitationsPerInvitee: 10 }) });
@@ -142,10 +144,51 @@ test('OD-19: group devices, epoch publication, v3 messages, rotation and removed
   assert.equal(history.body.items.length, 1);
   assert.equal(history.body.items[0].encryption.version, 3);
 
+  const storageId = sent.body.message.storageId;
+  const reactionPath = `/api/messages/${storageId}/reaction`;
+  const reactionsPath = `/api/conversations/${f.groupId}/reactions?ids=${storageId}`;
+  const pinPath = `/api/messages/${storageId}/pin`;
+  const pinsPath = `/api/conversations/${f.groupId}/pins`;
+  const reaction = { emoji: '👍', expectedRevision: 0, operationId: crypto.randomUUID() };
+  const pin = { pinned: true, expectedVersion: 0, operationId: crypto.randomUUID() };
+  const reacted = await actorRequest(member, 'POST', reactionPath, { body: reaction });
+  assert.equal(reacted.status, 200);
+  assert.deepEqual((await actorRequest(member, 'POST', reactionPath, { body: reaction })).body, reacted.body);
+  assert.equal((await actorRequest(owner, 'GET', reactionsPath)).body.items[0].actors[0].userId, member.id);
+  const pinned = await actorRequest(admin, 'POST', pinPath, { body: pin });
+  assert.equal(pinned.status, 200);
+  assert.deepEqual((await actorRequest(admin, 'POST', pinPath, { body: pin })).body, pinned.body);
+  const pins = await actorRequest(member, 'GET', pinsPath);
+  assert.equal(pins.status, 200);
+  assert.deepEqual(pins.body.items[0].message, sent.body.message);
+  for (const path of [reactionsPath, pinsPath]) assert.equal((await actorRequest(nonMember, 'GET', path)).status, 404);
+
+  const editPath = `/api/groups/${f.groupId}/messages/${storageId}`;
+  const replacement = envelopeFor(f.groupId, revision, published.fields.deviceSetDigest,
+    { ...ownerDevice, keyId: published.keyId }, f.clock.iso(), 'edited').envelope;
+  const editProof = { operationId: replacement.id, revision: 1, previousHash: groupEnvelopeFingerprint(message.envelope),
+    envelopeHash: groupEnvelopeFingerprint(replacement), signerId: ownerDevice.groupDeviceKeyId };
+  const edit = { envelope: replacement, proof: { ...editProof, signature: b64u(sign(null,
+    Buffer.from(groupEditStatement(f.groupId, message.envelope.id, storageId, owner.id, editProof)), ownerDevice.signing)) } };
+  assert.equal((await actorRequest(member, 'PATCH', editPath, { body: edit })).status, 403);
+  assert.equal((await actorRequest(nonMember, 'PATCH', editPath, { body: edit })).status, 404);
+  const edited = await actorRequest(owner, 'PATCH', editPath, { body: edit });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(edited.body.outcome, 'updated');
+  assert.equal((await actorRequest(owner, 'PATCH', editPath, { body: edit })).body.outcome, 'duplicate');
+  const editedRow = (await actorRequest(member, 'GET', editPath)).body.message;
+  assert.equal(editedRow.id, message.envelope.id);
+  assert.equal(editedRow.sequence, sent.body.message.sequence);
+  assert.deepEqual(editedRow.encryption, message.envelope.encryption);
+  assert.deepEqual(editedRow.edit, { proofs: [edit.proof], envelope: replacement });
+
   // A removed member loses the key directory and history; an existing epoch cannot be reused.
   await actorRequest(owner, 'DELETE', `/api/groups/${f.groupId}/members/${member.id}`);
   assert.equal((await actorRequest(member, 'GET', `/api/groups/${f.groupId}/keys`)).status, 404);
   assert.equal((await actorRequest(member, 'GET', `/api/groups/${f.groupId}/messages`)).status, 404);
+  assert.equal((await actorRequest(member, 'POST', reactionPath, { body: reaction })).status, 404);
+  assert.equal((await actorRequest(member, 'GET', pinsPath)).status, 404);
+  assert.deepEqual((await actorRequest(owner, 'GET', reactionsPath)).body.items[0].actors, []);
   const stale = await actorRequest(owner, 'POST', `/api/groups/${f.groupId}/messages`, { body: message.envelope });
   assert.ok([403, 409].includes(stale.status), `${stale.status} ${stale.body.code}`);
   assert.ok(['RECIPIENT_KEYS_UNVERIFIED', 'STALE_STATE'].includes(stale.body.code));
