@@ -7,11 +7,19 @@ const answers = {
   'How is my text used?': 'In this demo, text stays in this page’s memory. No AI service receives it. Only text you explicitly choose is brought from Messenger, and leaving your account clears AI work.',
 };
 
+function usesApiAuthentication(): boolean {
+  return process.env.NEXT_PUBLIC_AUTH_MODE === 'api' && process.env.NEXT_PUBLIC_AUTH_API_READY === 'true';
+}
+
 /** Static fixtures only. No network, history lookup, credential, storage or inferred analysis. */
 export class DemoAIProvider implements AIProvider {
   readonly mode = 'demo' as const;
   readonly supportsStreaming = false;
-  get available() { return process.env.NODE_ENV !== 'production'; }
+  get available() {
+    return process.env.NODE_ENV !== 'production' ||
+      (usesApiAuthentication() && process.env.NEXT_PUBLIC_AI_COMPETITION_PREVIEW === 'true' &&
+        process.env.NEXT_PUBLIC_AI_REMOTE_READY === 'false');
+  }
   constructor(private readonly delayMs = 500) { if (!this.available) throw new AIError('unavailable'); }
 
   async run(untrusted: Readonly<AIRequest>, { signal }: { signal: AbortSignal }): Promise<AIResponse> {
@@ -26,7 +34,8 @@ export class DemoAIProvider implements AIProvider {
     if (!this.available) throw new AIError('unavailable');
     if (signal.aborted) throw new AIError('cancelled');
     if (request.task === 'chat') {
-      const output = answers[request.input.trim() as keyof typeof answers];
+      const prompt = request.input.trim();
+      const output = Object.prototype.hasOwnProperty.call(answers, prompt) ? answers[prompt as keyof typeof answers] : undefined;
       return { output: output ?? DEMO_AI_LIMITATION, provider: 'demo', kind: output ? 'example' : 'limitation' };
     }
     const fixture = AI_TOOLS.find(tool => tool.task === request.task)!;
@@ -54,13 +63,13 @@ class UnavailableAIProvider implements AIProvider {
   async run(): Promise<AIResponse> { throw new AIError('unavailable'); }
 }
 
-/**
- * Explicit development demo selection, or the Phase 9B backend provider for a real API session
- * when every readiness flag is set. There is no remote-error fallback to the demo.
- */
-export function createAIProvider(isDemoSession: boolean): AIProvider {
-  if (process.env.NODE_ENV !== 'production' && isDemoSession) return new DemoAIProvider();
-  if (!isDemoSession && process.env.NEXT_PUBLIC_AUTH_MODE === 'api' && process.env.NEXT_PUBLIC_AUTH_API_READY === 'true' &&
-    process.env.NEXT_PUBLIC_AI_REMOTE_READY === 'true') return new RemoteAIProvider({ getCsrfToken: readCsrfMetaToken });
+/** Selects the configured provider for the session. A missing session has no provider. */
+export function createAIProvider(isDemoSession: boolean | null): AIProvider {
+  if (process.env.NODE_ENV !== 'production' && isDemoSession === true) return new DemoAIProvider();
+  if (isDemoSession !== false || !usesApiAuthentication()) return new UnavailableAIProvider();
+  if (process.env.NEXT_PUBLIC_AI_COMPETITION_PREVIEW === 'true') {
+    return process.env.NEXT_PUBLIC_AI_REMOTE_READY === 'false' ? new DemoAIProvider() : new UnavailableAIProvider();
+  }
+  if (process.env.NEXT_PUBLIC_AI_REMOTE_READY === 'true') return new RemoteAIProvider({ getCsrfToken: readCsrfMetaToken });
   return new UnavailableAIProvider();
 }

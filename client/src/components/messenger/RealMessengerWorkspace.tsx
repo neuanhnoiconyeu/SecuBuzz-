@@ -129,13 +129,14 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active, voiceDockRef,
     });
   }, [resources]);
   const aiUser = auth.user;
-  const aiProvider = useMemo(() => createAIProvider(aiUser?.isDemo ?? false), [aiUser?.isDemo]);
+  const aiDemoSession = aiUser?.isDemo ?? null;
+  const aiProvider = useMemo(() => createAIProvider(aiDemoSession), [aiDemoSession]);
   const aiConsentScope = useMemo<AISessionConsentScope | null>(() => {
     if (!aiUser || aiUser.isDemo || aiProvider.mode !== 'remote') return null;
     return { userId: aiUser.id, sessionVersion: auth.sessionVersion, provider: 'gemini', purpose: 'assistant', policyVersion: AI_REMOTE_DISCLOSURE.version };
   }, [aiUser, auth.sessionVersion, aiProvider.mode]);
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_AI_REMOTE_READY !== 'true') return;
+    if (aiProvider.mode !== 'remote') return;
     let active = true;
     void resources.api.request('/api/auth/csrf').then(result => {
       if (!active || !result || typeof result !== 'object') return;
@@ -146,7 +147,7 @@ function ConnectedMessenger({ resources, onOpenVoiceRooms, active, voiceDockRef,
       meta.content = token;
     }).catch(() => {});
     return () => { active = false; };
-  }, [resources.api]);
+  }, [aiProvider.mode, resources.api]);
   useEffect(() => { void resources.live?.refresh().catch(() => {}); }, [resources.live, friends.snapshot]);
   const [section, setSection] = useState<MessengerSection>('chats');
   const [profileOpen, setProfileOpen] = useState(false);

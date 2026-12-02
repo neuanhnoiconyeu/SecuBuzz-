@@ -43,6 +43,33 @@ test('demo selection requires a development demo session and is denied again dur
   } finally { environment.restore(); }
 });
 
+test('production preview explicitly selects fixtures for an authenticated API session', async () => {
+  const env = {
+    ...process.env, NODE_ENV: 'production' as const, NEXT_PUBLIC_AUTH_MODE: 'api',
+    NEXT_PUBLIC_AUTH_API_READY: 'true', NEXT_PUBLIC_AI_COMPETITION_PREVIEW: 'true',
+    NEXT_PUBLIC_AI_REMOTE_READY: 'false',
+  };
+  const environment = jest.replaceProperty(process, 'env', env);
+  try {
+    expect(createAIProvider(null).mode).toBe('unavailable');
+    expect(createAIProvider(true).mode).toBe('unavailable');
+    const provider = createAIProvider(false);
+    expect(provider.mode).toBe('demo');
+    await expect(executeAIRequest(provider, request, options())).resolves.toMatchObject({ provider: 'demo', kind: 'example' });
+    await expect(executeAIRequest(provider, { ...request, input: 'constructor' }, options())).resolves.toEqual({
+      provider: 'demo', kind: 'limitation', output: DEMO_AI_LIMITATION,
+    });
+    for (const change of [
+      { NEXT_PUBLIC_AUTH_MODE: 'demo' }, { NEXT_PUBLIC_AUTH_API_READY: 'false' },
+      { NEXT_PUBLIC_AI_REMOTE_READY: 'true' }, { NEXT_PUBLIC_AI_REMOTE_READY: undefined },
+      { NEXT_PUBLIC_AI_COMPETITION_PREVIEW: 'false' },
+    ]) {
+      environment.replaceValue({ ...env, ...change });
+      expect(createAIProvider(false).mode).toBe('unavailable');
+    }
+  } finally { environment.restore(); }
+});
+
 test.each([
   { ...request, input: '' }, { ...request, input: '  \n' }, { ...request, input: 'x'.repeat(AI_MAX_INPUT + 1) },
   { ...request, input: 'bad\0text' }, { ...request, task: 'unknown' }, { task: 'rewrite', input: 'text', tone: 'unknown' },

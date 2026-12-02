@@ -103,6 +103,22 @@ test('cancellation and navigation abort pending work without displaying late con
   expect(run.mock.calls[1]![1].signal.aborted).toBe(true);
 });
 
+test('authenticated production preview displays a prepared example without requesting remote consent', async () => {
+  const environment = jest.replaceProperty(process, 'env', {
+    ...process.env, NODE_ENV: 'production', NEXT_PUBLIC_AUTH_MODE: 'api', NEXT_PUBLIC_AUTH_API_READY: 'true',
+    NEXT_PUBLIC_AI_COMPETITION_PREVIEW: 'true', NEXT_PUBLIC_AI_REMOTE_READY: 'false',
+  });
+  try {
+    mount(createAIProvider(false));
+    expect(screen.getByText('Demo · offline')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Summarize/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try an example' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run Summarize' }));
+    expect(await screen.findByText('Prepared demo example')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  } finally { environment.restore(); }
+});
+
 test('production is unavailable and never silently runs prepared examples', async () => {
   const environment = jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'production' });
   try {
