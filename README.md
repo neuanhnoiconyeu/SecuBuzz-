@@ -618,9 +618,9 @@ Planned next: independent review for hosted group messaging, physical-device med
 
 ## Contributors and acknowledgments
 
-- **Security, end-to-end encryption and UI:** Lọ
-- **Database and schema:** Database Team member
-- **Full stack, realtime and Kiro integration:** Bon (XJP)
+- **Security, end-to-end encryption and UI:** Chuong Le
+- **Database and schema:** Hung Nguyen
+- **Full stack, realtime and Kiro integration:** Hiep Deo
 - Development support from Kiro, Codex and other AI coding tools, as described above.
 
 Thanks to the open-source projects this builds on: Next.js, React, Socket.IO, LiveKit, SQLite and `better-sqlite3`, Express, Caddy, Playwright, Jest, NES.css and Lucide. The wordmark font [Bungee](https://github.com/djrrb/Bungee) and the body font [Space Grotesk](https://github.com/floriankarsten/space-grotesk) are used under the SIL Open Font License 1.1. The ghost mascot is original SecuBuzz artwork. Documentation graphics and their provenance are listed in [docs/assets/readme/ASSETS.md](docs/assets/readme/ASSETS.md). Earlier client engineering notes are kept in [docs/client-engineering-notes.md](docs/client-engineering-notes.md).
