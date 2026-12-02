@@ -37,7 +37,7 @@ export class ApiError extends Error {
   }
 }
 export interface ApiRequest {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal | undefined;
   status?: 200 | 201 | 204 | readonly (200 | 201)[];

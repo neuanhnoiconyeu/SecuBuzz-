@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AIHub } from '../AIHub';
 import { DemoAIProvider, createAIProvider, DEMO_AI_LIMITATION } from '@/ai/demoAIProvider';
+import { AI_REMOTE_DISCLOSURE } from '@/ai/remoteAIProvider';
 import { AI_TOOLS, type AIProvider, type AIResponse } from '@/ai/aiModel';
 
 const review = jest.fn();
@@ -8,6 +9,7 @@ function mount(provider: AIProvider = new DemoAIProvider(0)) {
   return render(<AIHub active provider={provider} conversationId="conversation-a" entry={null} onReviewDraft={review} />);
 }
 afterEach(() => { jest.restoreAllMocks(); review.mockClear(); });
+beforeEach(() => window.sessionStorage.clear());
 
 test('home has one assistant entry, five working tool cards and session-only recent work', () => {
   mount();
@@ -113,19 +115,21 @@ test('production is unavailable and never silently runs prepared examples', asyn
   } finally { environment.restore(); }
 });
 
-test('a future injected remote provider requires UI consent and retains honest provider labeling', async () => {
+test('a future injected remote provider requires UI session consent and retains honest provider labeling', async () => {
   const run = jest.fn<Promise<AIResponse>, Parameters<AIProvider['run']>>(async () => ({ provider: 'remote', kind: 'answer', output: 'Injected response; no network adapter.' }));
-  mount({ mode: 'remote', available: true, supportsStreaming: false, run });
+  render(<AIHub active provider={{ mode: 'remote', available: true, supportsStreaming: false, run }} conversationId="conversation-a"
+    entry={null} onReviewDraft={review}
+    consentScope={{ userId: 'user-a', sessionVersion: 1, provider: 'gemini', purpose: 'assistant', policyVersion: AI_REMOTE_DISCLOSURE.version }} />);
   fireEvent.click(screen.getByRole('button', { name: 'Open @Secu' }));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Chosen request' } });
-  expect(screen.getByRole('button', { name: 'Send to @Secu' })).toBeDisabled();
   expect(run).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('checkbox', { name: /Allow this text/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Send to @Secu' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Allow for this session' }));
   await screen.findByText('Injected response; no network adapter.');
   expect(screen.getByText('AI response')).toBeInTheDocument();
   expect(screen.queryByText('Demo example')).not.toBeInTheDocument();
-  expect(screen.getByRole('checkbox', { name: /Allow this text/ })).not.toBeChecked();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getByText(/allowed for this session/i)).toBeInTheDocument();
 });
 
 test('copy output succeeds or reports a safe clipboard failure', async () => {

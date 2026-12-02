@@ -1,6 +1,7 @@
 import type { SessionApi } from '@/api/sessionApi';
 import type {
   GroupFeatureStatus, GroupSearchUser, Page, RemoteGroup, RemoteGroupInvitation, RemoteGroupMember, RemoteOwnInvitation,
+  GroupRole,
 } from './groupModel';
 
 const id = (value: string) => encodeURIComponent(value);
@@ -72,6 +73,12 @@ export class RemoteGroupsService {
 
   removeMember(groupId: string, userId: string): Promise<void> {
     return this.api.request(`/api/groups/${id(groupId)}/members/${id(userId)}`, { method: 'DELETE', status: 204 }) as Promise<void>;
+  }
+
+  changeRole(groupId: string, userId: string, role: Exclude<GroupRole, 'owner'>, membershipRevision: number): Promise<{ member: RemoteGroupMember }> {
+    return this.api.request(`/api/groups/${id(groupId)}/members/${id(userId)}`, {
+      method: 'PATCH', body: { role, membershipRevision },
+    }) as Promise<{ member: RemoteGroupMember }>;
   }
 
   leave(groupId: string): Promise<void> {

@@ -194,7 +194,7 @@ export function VoiceRoomPanel({
           onVolumeChange={live && !person.isLocal ? live.setParticipantVolume : undefined}
           onResetVolume={live && !person.isLocal ? live.resetParticipantVolume : undefined} />) : <div className="voice-empty-stage">
           <span className="voice-empty-icon"><Headphones size={34} strokeWidth={1.4} aria-hidden="true" /></span>
-          <p>{live?.status === 'disabled' ? live.connectionError : 'Ready to join voice or use room chat.'}</p>
+          <p>{live?.status === 'disabled' ? live.connectionError : chatEnabled ? 'Ready to join voice or use room chat.' : 'Ready to join voice.'}</p>
           {preJoinPresence && preJoinPresence.participants.length > 0 ? (
             <ul className="voice-prejoin-list" aria-label={`Active participants in ${room.name}`}>
               {preJoinPresence.participants.map((person) => {

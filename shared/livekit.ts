@@ -5,6 +5,32 @@ export const LIVEKIT_CALL_TOKEN_PATH = '/api/calls/token';
 export const LIVEKIT_CALL_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export const LIVEKIT_ROOM_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
+/**
+ * Group-scoped voice rooms reuse the catalog token path with a reserved `group-<uuid>` room-id
+ * namespace. Community rooms are `lounge|study-room|dev-corner|room-<uuid>`, so the prefixes
+ * never collide. Authorization is group membership, not a VoiceRooms catalog row.
+ */
+export const GROUP_VOICE_ROOM_PREFIX = 'group-';
+
+export function groupVoiceRoomId(groupId: string): string {
+  return `${GROUP_VOICE_ROOM_PREFIX}${groupId}`;
+}
+
+/** Returns the group id when `roomId` is a well-formed group voice room id, otherwise null. */
+export function parseGroupVoiceRoomId(roomId: string): string | null {
+  if (!roomId.startsWith(GROUP_VOICE_ROOM_PREFIX)) return null;
+  const groupId = roomId.slice(GROUP_VOICE_ROOM_PREFIX.length);
+  return LIVEKIT_CALL_ID.test(groupId) ? groupId : null;
+}
+
+export function isGroupVoiceRoomId(roomId: string): boolean {
+  return parseGroupVoiceRoomId(roomId) !== null || isScopedGroupVoiceRoomId(roomId);
+}
+
+export function isScopedGroupVoiceRoomId(roomId: string): boolean {
+  return roomId.startsWith('groom-') && LIVEKIT_CALL_ID.test(roomId.slice(6));
+}
+
 export type VoicePresenceAvatar = 'initials' | 'smile' | 'star' | 'rocket' | 'cat';
 
 export interface VoiceRoomPresenceParticipant {

@@ -53,7 +53,7 @@ describe('messenger application', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chats' }));
     expect(screen.getByRole('textbox', { name: 'Message to SecureBot' })).toHaveValue('Keep this draft');
     fireEvent.click(screen.getByRole('button', { name: 'Security' }));
-    fireEvent.click(screen.getByRole('link', { name: 'Yahoo Security Messenger home' }));
+    fireEvent.click(screen.getByRole('link', { name: 'SecuBuzz home' }));
     expect(screen.getByRole('textbox', { name: 'Message to SecureBot' })).toHaveValue('Keep this draft');
   });
 });

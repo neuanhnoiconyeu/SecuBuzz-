@@ -48,3 +48,27 @@ test('production without a realtime backend retains Next default slash normaliza
   expect(config.skipTrailingSlashRedirect).toBeUndefined();
   expect(await config.rewrites()).toEqual([]);
 });
+
+async function connectSources(overrides: Record<string, string>) {
+  const config = load({ NODE_ENV: 'production', AUTH_BACKEND_URL: '', NEXT_PUBLIC_LIVEKIT_ENABLED: 'false',
+    NEXT_PUBLIC_DIRECT_CALLS_ENABLED: 'false', ...overrides });
+  const headers = (await config.headers())[0].headers;
+  const policy = headers.find((h: { key: string }) => h.key === 'Content-Security-Policy').value;
+  return policy.split('; ').find((directive: string) => directive.startsWith('connect-src ')).split(' ').slice(1);
+}
+
+test.each(['NEXT_PUBLIC_LIVEKIT_ENABLED', 'NEXT_PUBLIC_DIRECT_CALLS_ENABLED'])('%s enables the LiveKit Cloud HTTPS origins', async flag => {
+  expect(await connectSources({ [flag]: 'true', NEXT_PUBLIC_LIVEKIT_URL: 'wss://judging-1.livekit.cloud/' }))
+    .toEqual(["'self'", 'blob:', 'wss:', 'ws:', 'https://judging-1.livekit.cloud', 'https://*.production.livekit.cloud']);
+});
+
+test.each([
+  ['false', 'wss://judging-1.livekit.cloud'],
+  ['true', 'wss://judging-1.livekit.cloud.invalid'],
+  ['true', 'wss://other.invalid@judging-1.livekit.cloud'],
+  ['true', 'wss://judging-1.livekit.cloud/;connect-src *'],
+  ['true', 'ws://localhost:7880'],
+])('media setting %s with URL %s grants no new HTTPS sources', async (enabled, url) => {
+  expect(await connectSources({ NEXT_PUBLIC_LIVEKIT_ENABLED: enabled, NEXT_PUBLIC_LIVEKIT_URL: url }))
+    .toEqual(["'self'", 'blob:', 'wss:', 'ws:']);
+});

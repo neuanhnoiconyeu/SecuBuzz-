@@ -127,7 +127,9 @@ test.each(['send','retry'] as const)('a confirmed %s remains successful when the
   h.session.history.mockRejectedValue(new ApiError('unavailable'));
   h.session.send.mockResolvedValue(stored);h.session.retryPending.mockResolvedValue(stored);
   const result=operation==='send'?await h.live.send(conversation.id,'Alice','protected attachment manifest','rest',jest.fn(),crypto.randomUUID()):await h.live.retry(conversation.id,'rest',jest.fn());
-  expect(result).toEqual(stored);expect(h.live.getSnapshot().errors[conversation.id]).toBeTruthy();
+  expect(result).toEqual(stored);
+  await flush();
+  expect(h.live.getSnapshot().errors[conversation.id]).toBeTruthy();
   expect(h.session.send).toHaveBeenCalledTimes(operation==='send'?1:0);expect(h.session.retryPending).toHaveBeenCalledTimes(operation==='retry'?1:0);
   h.live.dispose();
 });

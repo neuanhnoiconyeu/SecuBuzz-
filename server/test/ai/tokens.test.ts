@@ -55,8 +55,11 @@ test('Gemini countTokens uses the fixed endpoint, server key and exact prompt sh
   assert.equal((call.init.headers as Record<string, string>)['x-goog-api-key'], 'test-key-not-real');
   const body = JSON.parse(String(call.init.body));
   assert.deepEqual(body, {
-    systemInstruction: { parts: [{ text: 'system rules' }] },
-    contents: [{ role: 'user', parts: [{ text: 'BEGIN\nhello\nEND' }] }],
+    generateContentRequest: {
+      model: 'models/gemini-3.5-flash-lite',
+      systemInstruction: { parts: [{ text: 'system rules' }] },
+      contents: [{ role: 'user', parts: [{ text: 'BEGIN\nhello\nEND' }] }],
+    },
   });
   assert.equal(result.countedInputTokens, 123);
   assert.equal(result.estimatedInputTokens, 123);

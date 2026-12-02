@@ -13,8 +13,36 @@ for(const [label,overrides] of [
     ['noncanonical origin',{AUTH_ALLOWED_ORIGINS:'https://app.example.test/'}],
     ['production HTTP override',{NODE_ENV:'production'}],['unverified network origin',{AUTH_ALLOWED_ORIGINS:'http://192.168.1.1:3000'}],
     ['production typo',{NODE_ENV:'Production'}],['bad proxy list',{AUTH_TRUST_PROXY_IPS:'true'}],
-    ['oversize session TTL',{AUTH_SESSION_TTL_SECONDS:'99999999'}]
+    ['oversize session TTL',{AUTH_SESSION_TTL_SECONDS:'99999999'}],['invalid registration switch',{AUTH_REGISTRATION_ENABLED:'off'}]
 ]) test(`auth config fails closed for ${label}`,()=>assert.throws(()=>loadAuthConfig({...envDefaults,...overrides})));
+
+test('production can close registration without relaxing origin or changing the login flow', async t => {
+    const origin = 'https://secubuzz-test.trycloudflare.com';
+    const f = await setup(t, { env: {
+        NODE_ENV: 'production', AUTH_ALLOWED_ORIGINS: origin, AUTH_ALLOW_HTTP_LOCAL: 'false',
+        AUTH_TRUST_PROXY_IPS: '127.0.0.1', AUTH_REGISTRATION_ENABLED: 'false'
+    } });
+    const browser = f.browser();
+    const https = { 'X-Forwarded-Proto': 'https' };
+    const bootstrap = await browser.request('/api/auth/csrf', { headers: https });
+    assert.equal(bootstrap.status, 200);
+    assert.ok(bootstrap.setCookies.some(value => value.startsWith('__Host-secubuzz_preauth=') && value.includes('; Secure')));
+    const options = { method: 'POST', headers: { ...https, 'X-CSRF-Token': bootstrap.body.csrfToken },
+        body: { username: 'synthetic-account', email: 'fixture@example.test', password: PASSWORD } };
+    for (const path of ['/api/auth/register', '/api/auth/REGISTER/']) {
+        const closed = await browser.request(path, options);
+        assert.equal(closed.status, 403);
+        assert.equal(closed.body.code, 'REGISTRATION_CLOSED');
+    }
+    const oldOrigin = await browser.request('/api/auth/register', { ...options, headers: {
+        ...options.headers, Origin: 'https://previous-test.trycloudflare.com'
+    } });
+    assert.equal(oldOrigin.status, 403);
+    assert.equal(oldOrigin.body.code, 'FORBIDDEN');
+    const login = await browser.request('/api/auth/login', { ...options, body: { identifier: 'unknown', password: PASSWORD } });
+    assert.equal(login.status, 401);
+    assert.equal(f.db.prepare('SELECT count(*) AS n FROM Users').get().n, 0);
+});
 
 test('pre-session CSRF bootstrap is stable, expires, and cannot be used as authentication',async t=>{
     let clock=Date.now();const f=await setup(t,{now:()=>clock});const b=f.browser();
@@ -115,6 +143,38 @@ test('registration and bootstrap source limits cannot be bypassed by forwarded I
     assert.equal(limited.status,429);assert.ok(Number(limited.headers.get('retry-after'))>0);
     for(let i=0;i<59;i++) assert.equal((await b.request('/api/auth/csrf')).status,200);
     assert.equal((await b.request('/api/auth/csrf')).status,429);
+});
+
+test('the trusted HTTPS proxy shares a registration source bucket across forwarded identities', async t => {
+    const f = await setup(t, { env: {
+        NODE_ENV: 'production',
+        AUTH_ALLOW_HTTP_LOCAL: 'false',
+        AUTH_ALLOWED_ORIGINS: 'https://app.example.test',
+        AUTH_TRUST_PROXY_IPS: '127.0.0.1'
+    } });
+    const clients = await Promise.all([f.browser(), f.browser()].map(async browser => {
+        const bootstrap = await browser.request('/api/auth/csrf', { headers: { 'X-Forwarded-Proto': 'https' } });
+        assert.equal(bootstrap.status, 200);
+        return { browser, csrf: bootstrap.body.csrfToken };
+    }));
+    for (let attempt = 0; attempt < 6; attempt++) {
+        const { browser, csrf } = clients[attempt % clients.length];
+        const address = `192.0.2.${attempt + 1}`;
+        const response = await browser.request('/api/auth/register', {
+            method: 'POST',
+            body: {},
+            headers: {
+                'X-CSRF-Token': csrf,
+                'X-Forwarded-Proto': 'https',
+                'CF-Connecting-IP': address,
+                'X-Forwarded-For': address,
+                'X-Real-IP': address,
+                'Forwarded': `for=${address}`
+            }
+        });
+        assert.equal(response.status, attempt < 5 ? 400 : 429);
+        if (attempt === 5) assert.ok(Number(response.headers.get('retry-after')) > 0);
+    }
 });
 
 test('login account limits count failures independently of source and survive a new server instance',async t=>{

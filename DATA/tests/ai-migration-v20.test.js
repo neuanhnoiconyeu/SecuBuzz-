@@ -17,9 +17,9 @@ function through(t, version, corrupt = false) {
 test('fresh isolated database reaches v20 with valid integrity, foreign keys and stable checksum', t => {
   const { db } = fixture(t, { migrate: false });
   const migrations = loadMigrations();
-  assert.equal(migrations.length, 25);
-  assert.deepEqual(migrate(db), { version: 25, applied: migrations.map(m => m.name) });
-  assert.deepEqual(migrate(db), { version: 25, applied: [] });
+  assert.equal(migrations.length, 27);
+  assert.deepEqual(migrate(db), { version: 27, applied: migrations.map(m => m.name) });
+  assert.deepEqual(migrate(db), { version: 27, applied: [] });
   assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
   assert.deepEqual(db.pragma('foreign_key_check'), []);
   assert.equal(db.prepare('SELECT checksum FROM SchemaMigrations WHERE version=20').get().checksum, migrations[19].checksum);
@@ -39,7 +39,7 @@ test('authentic v19 upgrade preserves account, conversation, message and histori
   const historical = db.prepare('SELECT reservation_id, estimated_input_tokens, reserved_input_tokens, actual_input_tokens, token_state FROM AiUsageEvents').get();
   assert.deepEqual(historical, { reservation_id: null, estimated_input_tokens: null, reserved_input_tokens: null, actual_input_tokens: null, token_state: null });
   assert.throws(() => db.prepare('INSERT INTO AiUsageEvents(scope,user_id,at_ms,day_key) VALUES(?,?,?,?)').run('test:gemini-3.5-flash-lite', 'a', 2000, '2026-11-26'), /AI_TOKEN_EVENT_REQUIRED/);
-  assert.deepEqual(migrate(db), { version: 25, applied: [] });
+  assert.deepEqual(migrate(db), { version: 27, applied: [] });
   assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
   assert.deepEqual(db.pragma('foreign_key_check'), []);
 });
@@ -72,7 +72,7 @@ test('isolated v20 SQLite backup restores with checksum and quota records intact
   const restored = new Database(backup);
   restored.pragma('foreign_keys = ON');
   try {
-    assert.deepEqual(migrate(restored), { version: 25, applied: [] });
+    assert.deepEqual(migrate(restored), { version: 27, applied: [] });
     assert.equal(restored.prepare("SELECT reserved_input_tokens FROM AiUsageEvents WHERE reservation_id='backup-reservation'").get().reserved_input_tokens, 10);
     assert.equal(restored.pragma('integrity_check', { simple: true }), 'ok');
     assert.deepEqual(restored.pragma('foreign_key_check'), []);

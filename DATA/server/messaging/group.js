@@ -11,6 +11,7 @@ const { protocol } = require('../e2ee/protocol');
 const { permittedRanges } = require('../groups/policy');
 const groupValidation = require('../groups/validation');
 const v = require('./validation');
+const { groupEditStatement, parseGroupEditProof } = require('../../../shared/groupMessageEdits.ts');
 
 // Group projections share the wire shape of direct messages without changing
 // the direct-message service contract or its exports.
@@ -23,6 +24,18 @@ function project(row, proof) {
             :{version:row.envelope_version,algorithm:row.algorithm,encoding:row.encoding,
                 ...(row.envelope_version===2?{keyId:row.key_id}:{}),iv:row.iv,ciphertext:row.ciphertext}):null,
         storedAt:row.created_at,updatedAt:row.updated_at,sequence:row.message_seq,revision:row.revision,state:row.deleted_at===null?'active':'deleted',deletedAt:row.deleted_at};
+}
+
+function projectWithEdits(db, row, proof) {
+    const message = project(row, proof);
+    if (!proof || message.state !== 'active') return message;
+    const revisions = db.prepare('SELECT * FROM GroupMessageEditRevisions WHERE message_id=? ORDER BY revision').all(row.message_id);
+    if (!revisions.length) return message;
+    const latest = revisions.at(-1);
+    return {...message, updatedAt:latest.created_at,
+        edit:{proofs:revisions.map(revision=>({operationId:revision.operation_id,revision:revision.revision,
+            previousHash:revision.previous_hash,envelopeHash:revision.envelope_hash,signerId:revision.signer_id,signature:revision.signature})),
+            envelope:JSON.parse(latest.envelope_json)}};
 }
 
 const notFound = () => { throw new AuthError('NOT_FOUND', 404); };
@@ -47,6 +60,11 @@ function createGroupMessageService({ db, auth, groups, attachments = null, group
     // recheck. It requires an open transaction, which `groups.groupWrite` supplies.
     const groupDirectory = createSqliteGroupKeyDirectory(db);
     const messages = repositories.messages;
+    const editHead = db.prepare('SELECT revision,envelope_hash FROM GroupMessageEditRevisions WHERE message_id=? ORDER BY revision DESC LIMIT 1');
+    const editOperation = db.prepare('SELECT message_id,envelope_hash,revision,previous_hash,signer_id,signature FROM GroupMessageEditRevisions WHERE operation_id=?');
+    const usedNonce = db.prepare(`SELECT 1 FROM Messages WHERE envelope_version=2 AND key_id=@keyId AND iv=@iv
+        UNION ALL SELECT 1 FROM MessageEditRevisions WHERE key_id=@keyId AND iv=@iv
+        UNION ALL SELECT 1 FROM GroupMessageEditRevisions WHERE key_id=@keyId AND iv=@iv LIMIT 1`);
     let pendingVerifiers = 0;
 
     function assertEnabled() {
@@ -174,7 +192,7 @@ function createGroupMessageService({ db, auth, groups, attachments = null, group
                         proof.deviceSetDigest !== preparation.envelope.encryption.deviceSetDigest ||
                         proof.senderGroupDeviceKeyId !== preparation.envelope.encryption.senderGroupDeviceKeyId ||
                         proof.signature !== preparation.envelope.encryption.signature)) conflict('IDEMPOTENCY_CONFLICT');
-                    return { outcome: 'duplicate', message: project(existing, proof) };
+                    return { outcome: 'duplicate', message: projectWithEdits(db, existing, proof) };
                 }
                 if (visible.group.membership_revision !== preparation.membershipRevision) conflict('STALE_STATE');
                 // Authoritative in-transaction revalidation (MVP-SR-002). The async verifier ran before
@@ -228,7 +246,7 @@ function createGroupMessageService({ db, auth, groups, attachments = null, group
                 const highWater = page.highWater ?? messages.highWater(id);
                 const rows = groupRepository.historyPage(id, actor, { policy: visible.group.history_policy,
                     limit: page.limit, highWater, before: page.before });
-                const items = rows.slice(0, page.limit).map(row => project(row, keyRepository.groupProof(id, row.message_id)));
+                const items = rows.slice(0, page.limit).map(row => projectWithEdits(db, row, keyRepository.groupProof(id, row.message_id)));
                 const nextCursor = rows.length > page.limit ? Buffer.from(JSON.stringify({ v: 1, context: page.context, highWater,
                     before: items.at(-1).sequence })).toString('base64url') : null;
                 return { items, nextCursor };
@@ -240,7 +258,58 @@ function createGroupMessageService({ db, auth, groups, attachments = null, group
             return authorize(context, id, (actor, visible) => {
                 v.conversationId(id); v.identifier(messageId);
                 const row = groupRepository.getPermittedMessage(id, actor, visible.group.history_policy, messageId);
-                return row ? { message: project(row, keyRepository.groupProof(id, row.message_id)) } : notFound();
+                return row ? { message: projectWithEdits(db, row, keyRepository.groupProof(id, row.message_id)) } : notFound();
+            });
+        },
+
+        async edit(context, csrf, id, messageId, body) {
+            assertEnabled();
+            const proof=body && Object.getPrototypeOf(body)===Object.prototype && Object.keys(body).sort().join(',')==='envelope,proof'
+                ? parseGroupEditProof(body.proof) : null;
+            const result=(outcome,row)=>({outcome,edit:{conversationId:id,messageId:row.client_id,storageId:messageId,
+                ...proof}});
+            const authorize = actor => {
+                const {group}=groups.visibleGroup(actor,id);
+                v.identifier(messageId);
+                const row=groupRepository.getPermittedMessage(id,actor,group.history_policy,messageId);
+                if (group.archived_at!==null || !row || row.deleted_at!==null) notFound();
+                if (row.sender_id!==actor) forbidden();
+                if (!proof) v.invalid();
+                const originalProof=keyRepository.groupProof(id,messageId);
+                if (!originalProof || repositories.attachments.hasEncryptedForMessage(messageId)) notFound();
+                const envelope=v.groupEnvelope(body.envelope,{userId:actor},id);
+                const signable=groupEditStatement(id,row.client_id,messageId,actor,proof);
+                const fingerprint=v.groupFingerprint(envelope);
+                const replay=editOperation.get(proof.operationId);
+                if (replay && (replay.message_id!==messageId || replay.envelope_hash!==fingerprint || replay.revision!==proof.revision ||
+                    replay.previous_hash!==proof.previousHash || replay.signer_id!==proof.signerId || replay.signature!==proof.signature)) conflict('IDEMPOTENCY_CONFLICT');
+                const signer=replay ? keyRepository.groupDevice(proof.signerId) : keyRepository.activeGroupDevice(proof.signerId,actor);
+                if (envelope.id!==proof.operationId || envelope.senderName!==row.sender_name || fingerprint!==proof.envelopeHash ||
+                    envelope.encryption.senderGroupDeviceKeyId!==proof.signerId || signer?.userId!==actor ||
+                    !protocol?.verifyGroupSignature(signer.signingPublicKey,signable,proof.signature)) forbidden();
+                const head=editHead.get(messageId);
+                if (!replay && (proof.revision!==(head?.revision??0)+1 || proof.previousHash!==(head?.envelope_hash??row.fingerprint))) conflict('STALE_STATE');
+                return {row,replay,envelope,fingerprint,groupId:id,membershipRevision:group.membership_revision,
+                    actor:{userId:actor,sessionId:context.sessionId,displayName:row.sender_name},
+                    recipientIds:groupRepository.activeMemberIds(id).filter(userId=>userId!==actor)};
+            };
+            const prepared=groups.groupWrite(context,csrf,authorize);
+            if (prepared.replay) return result('duplicate',prepared.row);
+            await verify(prepared);
+            return groups.groupWrite(context,csrf,(actor,at)=>{
+                const current=authorize(actor);
+                if (current.replay) return result('duplicate',current.row);
+                const {envelope,fingerprint}=current;
+                const {keyId,iv}=envelope.encryption;
+                const state=groupDirectory.read(id,keyId);
+                if (!state || !protocol.verifyGroupMessageSync(envelope,{actorUserId:actor,conversationId:id,
+                    recipientIds:current.recipientIds,membershipRevision:current.membershipRevision,fingerprint},state)) conflict('STALE_STATE');
+                if (usedNonce.get({keyId,iv})) forbidden();
+                db.prepare(`INSERT INTO GroupMessageEditRevisions(message_id,revision,operation_id,previous_hash,envelope_hash,signer_id,signature,key_id,iv,envelope_json,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(messageId,proof.revision,proof.operationId,proof.previousHash,fingerprint,
+                        proof.signerId,proof.signature,keyId,iv,JSON.stringify(envelope),at);
+                audit(actor,'edited',id,at);
+                return result('updated',current.row);
             });
         },
 
@@ -284,14 +353,14 @@ function createGroupMessageService({ db, auth, groups, attachments = null, group
                 const status = body.status;
                 if (!['delivered', 'read'].includes(status)) v.invalid('status');
                 const row = groupRepository.getPermittedMessage(id, actor, visible.group.history_policy, messageId);
-                if (!row || row.sender_id === actor) notFound();
+                if (!row || row.deleted_at !== null || row.sender_id === actor) notFound();
                 const existing = repositories.receipts.get(id, messageId, actor, status);
                 if (!existing) {
                     repositories.receipts.insert({ conversation_id: id, message_id: messageId, user_id: actor, status, observed_at: at });
                     audit(actor, status, id, at);
                 }
                 const receipt = existing || repositories.receipts.get(id, messageId, actor, status);
-                return { outcome: existing ? 'duplicate' : 'created', receipt: storedAt(receipt) };
+                return { outcome: existing ? 'duplicate' : 'created', receipt: storedAt({...receipt,client_id:row.client_id}) };
             });
         },
 
@@ -300,7 +369,12 @@ function createGroupMessageService({ db, auth, groups, attachments = null, group
                 v.conversationId(id); v.identifier(messageId);
                 v.query(query, []);
                 assertEnabled();
-                throw new AuthError('FEATURE_UNAVAILABLE', 503);
+                const row = groupRepository.getPermittedMessage(id, actor, visible.group.history_policy, messageId);
+                if (!row || row.deleted_at !== null || row.sender_id !== actor) notFound();
+                const items = repositories.receipts.list(id,messageId)
+                    .filter(receipt => groupRepository.getMember(id,receipt.user_id)?.left_at === null)
+                    .map(receipt => storedAt({...receipt,client_id:row.client_id}));
+                return {items};
             });
         },
 
@@ -319,7 +393,8 @@ function createGroupMessageService({ db, auth, groups, attachments = null, group
         },
         realtimeAuthorize(context, id, groupDeviceKeyId) {
             return groups.groupRead(context, actor => {
-                groups.visibleGroup(actor, id);
+                const {group} = groups.visibleGroup(actor, id);
+                if (!groups.features.groupMessaging || group.archived_at !== null) return false;
                 // Group delivery requires a verified, currently active group device on the socket.
                 // A missing device claim fails closed rather than falling back to user-only access.
                 if (typeof groupDeviceKeyId !== 'string') return false;
@@ -374,4 +449,4 @@ function createGroupMessageService({ db, auth, groups, attachments = null, group
     return Object.freeze(service);
 }
 
-module.exports = { createGroupMessageService };
+module.exports = { createGroupMessageService, projectGroupMessage: projectWithEdits };

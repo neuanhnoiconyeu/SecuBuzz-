@@ -1,0 +1,12 @@
+{
+	admin off
+}
+
+{$SECUBUZZ_PUBLIC_HOST} {
+	reverse_proxy app:8080
+}
+
+http://127.0.0.1:2018 {
+	bind 127.0.0.1
+	reverse_proxy /healthz app:8080
+}

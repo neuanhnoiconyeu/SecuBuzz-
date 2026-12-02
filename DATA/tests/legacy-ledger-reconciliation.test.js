@@ -89,7 +89,7 @@ function seedLegacyPopulatedDatabase(t, { withAttachmentFile = false } = {}) {
     return { db, filename, directory, canonical, encDir, attBytes };
 }
 
-test('inspect + reconcile upgrades legacy pre-merge v14 DB to canonical v20, preserves all rows/attachments, and is idempotent', (t) => {
+test('inspect + reconcile upgrades legacy pre-merge v14 DB to current canonical history, preserves rows and attachments, and is idempotent', (t) => {
     const { db, canonical, encDir, attBytes } = seedLegacyPopulatedDatabase(t, { withAttachmentFile: true });
     try {
 
@@ -109,16 +109,10 @@ test('inspect + reconcile upgrades legacy pre-merge v14 DB to canonical v20, pre
 
     const result = reconcileLegacyLedger(db);
     assert.equal(result.status, 'reconciled');
-    assert.equal(result.version, 21);
-    assert.deepEqual(result.applied, [
-        '0013-attachment-lifecycle.sql',
-        '0016-customization-retention.sql',
-        '0017-voice-room-chat.sql',
-        '0018-voice-room-chat-media.sql',
-        '0019-voice-room-chat-lifecycle.sql','0020-viewer-conversation-nicknames.sql','0021-shared-conversation-nicknames.sql',
-    ]);
+    assert.equal(result.version, 27);
+    assert.deepEqual(result.applied, [canonical[12].name, ...canonical.slice(15).map(migration => migration.name)]);
 
-    // Check ledger checksums & preserved timestamps match canonical 0001..0018 verbatim.
+    // Check the reconciled ledger and the preserved historical timestamps.
     const expected = canonical.map(({ version, name, checksum }) => ({ version, name, checksum }));
     const actualLedger = db.prepare('SELECT version, name, checksum, applied_at FROM SchemaMigrations ORDER BY version').all();
     assert.deepEqual(
@@ -129,21 +123,21 @@ test('inspect + reconcile upgrades legacy pre-merge v14 DB to canonical v20, pre
     assert.equal(actualLedger[14].applied_at, '2026-11-24T20:10:21.036Z');
 
     // Canonical runner accepts the reconciled database with zero pending migrations.
-    assert.deepEqual(migrate(db), { version: 21, applied: [] });
+    assert.deepEqual(migrate(db), { version: 27, applied: [] });
 
     // Idempotent second reconciliation run succeeds cleanly with zero changes.
     const second = reconcileLegacyLedger(db);
     assert.equal(second.status, 'already_canonical');
-    assert.equal(second.version, 21);
+    assert.equal(second.version, 27);
     assert.deepEqual(second.applied, []);
 
-    // Schema objects & ON DELETE RESTRICT constraints through 0018 exist; no sqlite_sequence.
+    // Schema objects and ON DELETE RESTRICT constraints survived the upgrade.
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
     assert.deepEqual(db.pragma('foreign_key_check'), []);
     assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'AttachmentReservations'").get() !== undefined, true);
     assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'VoiceRoomMessages'").get() !== undefined, true);
     assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'VoiceRoomAttachments'").get() !== undefined, true);
-    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get(), undefined);
+    assert.deepEqual(db.prepare('SELECT name FROM sqlite_sequence ORDER BY name').all(), []);
     assert.deepEqual(db.pragma('foreign_key_list(ConversationNicknames)').map((r) => r.on_delete), ['RESTRICT', 'RESTRICT', 'RESTRICT']);
 
     // Existing rows & attachment bytes remain intact.
@@ -154,7 +148,7 @@ test('inspect + reconcile upgrades legacy pre-merge v14 DB to canonical v20, pre
     assert.deepEqual(db.prepare('SELECT * FROM ConversationNicknames').all(), beforeNicknames);
     assert.deepEqual(db.prepare('SELECT * FROM ConversationThemes').all(), beforeThemes);
     assert.deepEqual(db.prepare('SELECT * FROM UserProfileAvatars').all(), beforeAvatars);
-    assert.deepEqual(db.prepare('SELECT * FROM VoiceRooms ORDER BY room_id').all(), beforeRooms);
+    assert.deepEqual(db.prepare('SELECT * FROM VoiceRooms ORDER BY room_id').all(), beforeRooms.map(room => ({ ...room, group_id: null })));
     assert.deepEqual(fs.readFileSync(path.join(encDir, 'storage-att-1')), attBytes);
     } finally {
         fs.rmSync(encDir, { recursive: true, force: true });
@@ -178,12 +172,12 @@ test('reconciler fails closed on checksum mismatch or unknown ledger version wit
     assert.equal(db.prepare('SELECT COUNT(*) AS c FROM SchemaMigrations').get().c, 13);
 });
 
-test('reconciler rolls back the entire batch (0013 + ledger remap) atomically if 0017 fails mid-batch', (t) => {
+test('reconciler rolls back the entire batch atomically if the room chat migration fails mid-batch', (t) => {
     const { db, canonical } = seedLegacyPopulatedDatabase(t);
     const ledgerBefore = db.prepare('SELECT version, name, checksum, applied_at FROM SchemaMigrations ORDER BY version').all();
 
-    const brokenDir = writeCanonicalThrough(t, canonical, 17, {
-        '0017-voice-room-chat.sql': 'CREATE TABLE Broken(id TEXT PRIMARY KEY); INVALID SQL SYNTAX HERE;',
+    const brokenDir = writeCanonicalThrough(t, canonical, 21, {
+        '0021-voice-room-chat.sql': 'CREATE TABLE Broken(id TEXT PRIMARY KEY); INVALID SQL SYNTAX HERE;',
     });
 
     assert.throws(
@@ -213,11 +207,11 @@ test('CLI reconcile-legacy-ledger.js supports non-mutating --check, --apply, and
     const applyOut = JSON.parse(execFileSync(process.execPath, [CLI_SCRIPT, '--apply', '--db', filename, '--checkpoint'], { encoding: 'utf8' }));
     assert.equal(applyOut.mode, 'apply');
     assert.equal(applyOut.status, 'reconciled');
-    assert.equal(applyOut.version, 21);
+    assert.equal(applyOut.version, 27);
 
     const secondOut = JSON.parse(execFileSync(process.execPath, [CLI_SCRIPT, '--apply', '--db', filename], { encoding: 'utf8' }));
     assert.equal(secondOut.status, 'already_canonical');
-    assert.equal(secondOut.version, 21);
+    assert.equal(secondOut.version, 27);
     assert.deepEqual(secondOut.applied, []);
 
     const verifyDb = new Database(filename, { readonly: true });

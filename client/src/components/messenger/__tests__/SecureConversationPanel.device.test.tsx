@@ -254,7 +254,7 @@ test('real-account advanced emoji uses shared categories, search and recents whi
   expect(input).toHaveValue('Hello 🇻🇳🇻🇳 text\nSecond line 👩🏽‍💻');
   expect(JSON.parse(localStorage.getItem(RECENT_EMOJI_KEY)!)).toEqual(['🇻🇳']);
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-  await waitFor(() => expect(send).toHaveBeenCalledWith('conversation', 'Alice', 'Hello 🇻🇳🇻🇳 text\nSecond line 👩🏽‍💻', undefined, expect.any(Function)));
+  await waitFor(() => expect(send).toHaveBeenCalledWith('conversation', 'Alice', 'Hello 🇻🇳🇻🇳 text\nSecond line 👩🏽‍💻', undefined, expect.any(Function), expect.stringMatching(/^[a-f0-9-]{36}$/)));
   await waitFor(() => expect(input).toHaveValue(''));
 });
 

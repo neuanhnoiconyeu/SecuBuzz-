@@ -260,7 +260,7 @@ export class HttpAuthService implements AuthService {
       const handshake = path === this.endpoints.csrf && (options.method ?? 'GET') === 'GET' && options.body === undefined;
       const social = /^\/api\/(?:users|friends|blocks)(?:[/?][A-Za-z0-9._~%/?=&:-]*)?$/.test(path);
       const groups = /^\/api\/groups(?:\/feature-status|\/invitations(?:\/[A-Za-z0-9._:-]+(?:\/(?:accept|decline))?)?|\/[A-Za-z0-9._:-]+(?:\/(?:members(?:\/[A-Za-z0-9._:-]+)?|leave|transfer|archive|invitations(?:\/[A-Za-z0-9._:-]+)?|messages(?:\/[A-Za-z0-9._:-]+(?:\/receipts)?)?|read-position|keys(?:\/epochs(?:\/[A-Za-z0-9_-]{22})?)?))?)?(?:\?[A-Za-z0-9._~%=&-]+)?$/.test(path);
-      const secure = /^\/api\/(?:keys\/(?:devices(?:\/[A-Za-z0-9_-]{22}\/revoke)?|group-devices)|conversations(?:\/dm|\/[A-Za-z0-9._:-]+(?:\/(?:messages|pins|reactions|preferences|nickname-events|keys(?:\/epochs(?:\/[A-Za-z0-9_-]{22})?)?))?)?|messages\/[A-Za-z0-9-]+(?:\/(?:read|pin|reaction))?)(?:\?[A-Za-z0-9._~%=&-]+)?$/.test(path);
+      const secure = /^\/api\/(?:keys\/(?:devices(?:\/[A-Za-z0-9_-]{22}\/revoke)?|group-devices)|conversations(?:\/dm|\/[A-Za-z0-9._:-]+(?:\/(?:messages|pins|reactions|preferences|group-preferences|nickname-events|keys(?:\/epochs(?:\/[A-Za-z0-9_-]{22})?)?))?)?|messages\/[A-Za-z0-9-]+(?:\/(?:read|pin|reaction))?)(?:\?[A-Za-z0-9._~%=&-]+)?$/.test(path);
       const attachmentJson=(path==='/api/attachments/limits'&&(options.method??'GET')==='GET')||
         (/^\/api\/attachments\/mine(?:\?[A-Za-z0-9._~%=&-]+)?$/.test(path)&&(options.method??'GET')==='GET')||
         (/^\/api\/attachments\/[0-9a-f-]{36}$/.test(path)&&options.method==='DELETE')||
@@ -268,16 +268,16 @@ export class HttpAuthService implements AuthService {
       const attachmentBinary=binary!==undefined&&((options.method==='POST'&&/^\/api\/attachments\?conversation_id=[A-Za-z0-9._:%-]+&message_id=[0-9a-f-]{36}&id=[0-9a-f-]{36}$/.test(path)&&binary.body instanceof Blob&&binary.body.size<=50*1024*1024+16)||
         (options.method==='GET'&&/^\/api\/attachments\/[0-9a-f-]{36}\/download$/.test(path)&&binary.body===undefined)||
         (options.method==='POST'&&path==='/api/users/me/avatar'&&binary.body instanceof Blob&&binary.body.size<=2*1024*1024)||
-        (options.method==='POST'&&/^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/attachments$/.test(path)&&binary.body instanceof Blob&&binary.body.size>0&&binary.body.size<=50*1024*1024)||
-        (options.method==='GET'&&/^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/attachments\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/download$/.test(path)&&binary.body===undefined));
+        (options.method==='POST'&&/^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|g?room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/attachments$/.test(path)&&binary.body instanceof Blob&&binary.body.size>0&&binary.body.size<=50*1024*1024)||
+        (options.method==='GET'&&/^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|g?room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/attachments\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/download$/.test(path)&&binary.body===undefined));
       const callToken=path==='/api/calls/token'&&options.method==='POST';
       const voiceRoom = path === '/api/voice/presence' && (options.method ?? 'GET') === 'GET' ||
         path === '/api/voice/token' && options.method === 'POST' ||
-        path === '/api/voice/rooms' && ['GET','POST'].includes(options.method ?? 'GET') ||
-        /^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.test(path) && ['PATCH','DELETE'].includes(options.method ?? 'GET') ||
-        (/^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/messages(?:\?[A-Za-z0-9_=&-]+)?$/.test(path) &&
+        /^\/api\/voice\/rooms(?:\?groupId=[A-Za-z0-9._:%-]+)?$/.test(path) && ['GET','POST'].includes(options.method ?? 'GET') ||
+        /^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|g?room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.test(path) && ['GET','PATCH','DELETE'].includes(options.method ?? 'GET') ||
+        (/^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|g?room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/messages(?:\?[A-Za-z0-9_=&-]+)?$/.test(path) &&
           ((options.method ?? 'GET') === 'GET' || (options.method === 'POST' && !path.includes('?')))) ||
-        (/^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/messages\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(path) &&
+        (/^\/api\/voice\/rooms\/(?:lounge|study-room|dev-corner|g?room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/messages\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(path) &&
           ['GET', 'PATCH', 'DELETE'].includes(options.method ?? 'GET'));
       if ((binary!==undefined ? !attachmentBinary : !social && !groups && !secure && !handshake && !attachmentJson&&!callToken&&!voiceRoom) || path.includes('..') || path.includes('//')) {
         throw new ApiError('unavailable');

@@ -7,7 +7,9 @@ import * as connections from '../livekitConnection';
 import { TestVoiceRoom, voiceService, voiceUser } from '@/test-support/liveVoiceFixture';
 import { voiceWav } from '../../../test/voiceAudioFixture.cjs';
 
-jest.setTimeout(25000);
+// The single end-to-end room chat test below runs ~26s in isolation and longer under full-suite
+// parallel load; without this headroom it flakes as a timeout, not an assertion failure.
+jest.setTimeout(60000);
 jest.mock('../livekitConnection', () => ({
   ...jest.requireActual('../livekitConnection'),
   createSessionLiveKitConnection: jest.fn(),
@@ -1183,4 +1185,3 @@ test('Phase 11.2B: aligns own vs other messages by userId, keeps emoji picker op
   view.unmount();
   cleanup();
 });
-

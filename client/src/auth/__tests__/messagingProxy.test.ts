@@ -12,6 +12,7 @@ test('key/conversation/message/preferences/voice rewrites expose only explicit D
     '/api/conversations/:id/pins',
     '/api/conversations/:id/reactions',
     '/api/conversations/:id/preferences',
+    '/api/conversations/:id/group-preferences',
     '/api/conversations/:id/nickname-events',
     '/api/conversations/dm',
     '/api/conversations/:id',
@@ -41,6 +42,7 @@ test('key/conversation/message/preferences/voice rewrites expose only explicit D
   const sources = routes.map((r: { source: string }) => r.source);
   expect(sources).toEqual(expectedSources);
   expect(sources.indexOf('/api/conversations/:id/preferences')).toBeLessThan(sources.indexOf('/api/conversations/:id'));
+  expect(sources.indexOf('/api/conversations/:id/group-preferences')).toBeLessThan(sources.indexOf('/api/conversations/:id'));
   expect(sources.indexOf('/api/conversations/dm')).toBeLessThan(sources.indexOf('/api/conversations/:id'));
   expect(sources.indexOf('/api/voice/rooms/:id/messages')).toBeLessThan(sources.indexOf('/api/voice/rooms/:id'));
   expect(sources.indexOf('/api/voice/rooms/:id/messages/:messageId')).toBeLessThan(sources.indexOf('/api/voice/rooms/:id/messages'));

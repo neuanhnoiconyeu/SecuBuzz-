@@ -112,7 +112,7 @@ describe('Phase 8.7A SocketIoRealtimeClient against the realtime server', () => 
     );
     assert.deepEqual(
       [names.messageNew, names.messageAck, names.messageDelivered, names.messageReadReceipt, names.typingUpdate, names.presenceUpdate, names.conversationUpdated],
-      Object.values(SERVER_EVENTS).filter((name) => name !== 'conversation:keys-changed' && name !== 'message:deleted' && name !== 'message:edited' && name !== 'conversation:pins-changed' && name !== 'message:reactions-changed' && name !== 'voice-room:message-new' && name !== 'voice-room:message-edited' && name !== 'voice-room:message-deleted' && name !== 'voice-room:deleted' && name !== 'voice-room:presence' && name !== 'user:profile-updated' && name !== BUZZ_RECEIVED_EVENT),
+      Object.values(SERVER_EVENTS).filter((name) => name !== 'conversation:keys-changed' && name !== 'message:deleted' && name !== 'message:edited' && name !== 'conversation:pins-changed' && name !== 'message:reactions-changed' && name !== 'voice-room:message-new' && name !== 'voice-room:message-edited' && name !== 'voice-room:message-deleted' && name !== 'voice-room:deleted' && name !== 'voice-room:catalog-changed' && name !== 'voice-room:presence' && name !== 'user:profile-updated' && name !== BUZZ_RECEIVED_EVENT),
     );
     // Optional authenticated hints the Phase 8.7A client contract does not list. A client that has no
     // listener ignores it (Socket.IO drops unhandled events), so it cannot break an older client.
@@ -132,6 +132,8 @@ describe('Phase 8.7A SocketIoRealtimeClient against the realtime server', () => 
     assert.equal(Object.values(names).includes('voice-room:message-deleted'), false);
     assert.equal(SERVER_EVENTS.voiceRoomDeleted, 'voice-room:deleted');
     assert.equal(Object.values(names).includes('voice-room:deleted'), false);
+    assert.equal(SERVER_EVENTS.voiceRoomCatalogChanged, 'voice-room:catalog-changed');
+    assert.equal(Object.values(names).includes('voice-room:catalog-changed'), false);
     assert.equal(SERVER_EVENTS.voiceRoomPresence, 'voice-room:presence');
     assert.equal(Object.values(names).includes('voice-room:presence'), false);
     assert.equal(SERVER_EVENTS.userProfileUpdated, 'user:profile-updated');

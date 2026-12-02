@@ -2,7 +2,7 @@ const express = require('express');
 const { sendError } = require('../auth/errors');
 const { query } = require('../social/validation');
 
-function createConversationRouter(service,middleware) {
+function createConversationRouter(service,middleware,groupPreferences) {
     const router=express.Router();
     router.use(middleware.requireAuth);
     router.use((req,res,next)=>{try{service.rate(['GET','HEAD'].includes(req.method)?'read':'write',req.auth,req.socket.remoteAddress || 'unknown');next();}catch(error){next(error);}});
@@ -23,6 +23,10 @@ function createConversationRouter(service,middleware) {
     router.get('/:id',(req,res)=>res.json(service.detail(req.auth,req.params.id,req.query)));
     router.get('/:id/nickname-events',(req,res)=>res.json(service.nicknameEvents(req.auth,req.params.id,req.query)));
     router.patch('/:id/preferences',(req,res)=>res.json(service.updatePreferences(req.auth,req.csrfProof,req.params.id,req.body,req.query)));
+    if(groupPreferences) {
+        router.get('/:id/group-preferences',(req,res)=>res.json(groupPreferences.get(req.auth,req.params.id,req.query)));
+        router.patch('/:id/group-preferences',(req,res)=>res.json(groupPreferences.update(req.auth,req.csrfProof,req.params.id,req.body,req.query)));
+    }
     router.use((req,res)=>sendError(res,'NOT_FOUND',404));
     return router;
 }

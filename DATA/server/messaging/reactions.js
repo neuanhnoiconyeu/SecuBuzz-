@@ -3,6 +3,7 @@ const {createSqliteRateLimiter}=require('../auth/rateLimiter');
 const {createReactionRepository}=require('../database/reactionRepository');
 const {isReactionEmoji}=require('../../../shared/reactionEmoji.ts');
 const v=require('./validation');
+const {createMetadataScope}=require('./metadataScope');
 const fail=(code,status)=>{throw new AuthError(code,status);};
 function input(body){
     if(!body||Object.getPrototypeOf(body)!==Object.prototype||Reflect.ownKeys(body).sort().join(',')!=='emoji,expectedRevision,operationId'||
@@ -10,8 +11,9 @@ function input(body){
         typeof body.operationId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.operationId))v.invalid();
     return body;
 }
-function createReactionService({db,auth,conversations,limiter=createSqliteRateLimiter(db)}){
+function createReactionService({db,auth,conversations,groups,limiter=createSqliteRateLimiter(db)}){
     const reactions=createReactionRepository(db),messages=conversations.repositories.messages;
+    const scope=createMetadataScope({db,conversations,groups});
     const ack=(r,m)=>({conversationId:r.conversation_id,storageId:m.message_id,messageId:m.client_id,userId:r.actor_user_id,emoji:r.emoji,
         revision:r.result_revision,version:r.result_version,operationId:r.operation_id});
     return {
@@ -24,19 +26,19 @@ function createReactionService({db,auth,conversations,limiter=createSqliteRateLi
             v.conversationId(cid);v.query(query,['ids']);
             if(typeof query.ids!=='string'||query.ids.length>2000)v.invalid();
             const ids=query.ids.split(',');if(!ids.length||ids.length>50||new Set(ids).size!==ids.length)v.invalid();ids.forEach(id=>v.identifier(id));
-            return db.transaction(()=>{
-                conversations.authorizeInTransaction(context,cid,{interaction:true});
+            return scope.read(context,cid,authority=>{
                 return {conversationId:cid,items:ids.map(id=>{
-                    const m=messages.getAuthenticated(id);if(!m||m.conversation_id!==cid||m.envelope_version!==2)fail('NOT_FOUND',404);
+                    const m=messages.getAuthenticated(id);if(!m||m.conversation_id!==cid||m.envelope_version!==2||!authority.canSee(id))fail('NOT_FOUND',404);
                     return {storageId:id,messageId:m.client_id,state:m.deleted_at===null?'active':'deleted',version:reactions.version(cid,id),
-                        actors:m.deleted_at===null?reactions.actors(cid,id).map(r=>({userId:r.user_id,emoji:r.emoji,revision:r.revision,updatedAt:r.updated_at})):[]};
+                        actors:m.deleted_at===null?reactions.actors(cid,id).filter(r=>authority.active(r.user_id)).map(r=>({userId:r.user_id,emoji:r.emoji,revision:r.revision,updatedAt:r.updated_at})):[]};
                 })};
-            }).deferred();
+            });
         },
         set(context,proof,id,body,query){
             v.identifier(id);v.query(query,[]);const change=input(body),original=messages.getAuthenticated(id);if(!original)fail('NOT_FOUND',404);
-            return conversations.withInteraction(context,proof,original.conversation_id,()=>{
+            return scope.write(context,proof,original.conversation_id,authority=>{
                 const m=messages.getAuthenticated(id),cid=m.conversation_id,previous=reactions.operation(context.userId,change.operationId);
+                if(!authority.canSee(id))fail('NOT_FOUND',404);
                 if(previous){
                     if(previous.conversation_id!==cid||previous.message_id!==id||previous.emoji!==change.emoji||previous.expected_revision!==change.expectedRevision)fail('IDEMPOTENCY_CONFLICT',409);
                     return ack(previous,m);

@@ -1,6 +1,6 @@
 # DB-1 migration and operations guide
 
-The PR #25 integration target is version 25 with two pinned migration histories.
+The current target is version 27. Both pinned migration histories append `0026-group-voice-rooms.sql` and `0027-group-message-edits.sql` after version 25.
 Read [PR #25 dual migration histories](#pr-25-dual-migration-histories) before using
 the historical version-specific procedures below. A version number alone does
 not identify an applied schema after version 16.

@@ -1,63 +1,38 @@
 import { render, screen, within } from '@testing-library/react';
-import { BRAND_ASSETS, BRAND_NAME, BrandIcon, BrandLogo } from '..';
-
-function expectOptimizedAsset(image: Element | null, source: string) {
-  expect(image).not.toBeNull();
-  const optimizedUrl = new URL(image?.getAttribute('src') ?? '', 'http://localhost');
-  expect(optimizedUrl.pathname).toBe('/_next/image');
-  expect(optimizedUrl.searchParams.get('url')).toBe(source);
-  expect(optimizedUrl.searchParams.get('q')).toBe('90');
-  expect(image).toHaveAttribute('srcset', expect.stringContaining('/_next/image?'));
-}
+import { BRAND_NAME, BrandIcon, BrandLogo } from '..';
 
 describe('brand identity components', () => {
-  test('uses the supplied full artwork with its original aspect ratio and an informative name', () => {
-    render(<BrandLogo />);
-
+  test('renders the SECUBUZZ wordmark with the original ghost mark', () => {
+    const { container } = render(<BrandLogo />);
     const logo = screen.getByRole('img', { name: BRAND_NAME });
-    expectOptimizedAsset(logo, BRAND_ASSETS.full);
-    expect(logo).toHaveAttribute('sizes', '352px');
-    expect(logo).toHaveAttribute('width', '1784');
-    expect(logo).toHaveAttribute('height', '882');
+    expect(within(logo).getByText('SECUBUZZ', { exact: true })).toBeInTheDocument();
+    const mark = logo.querySelector('.sb-mark');
+    expect(mark).not.toBeNull();
+    expect(mark).toHaveAttribute('data-artwork', 'ghost-mascot');
+    expect(container.querySelector('img')).toBeNull();
   });
 
-  test('exposes one accessible identity for the compact icon and readable product name', () => {
+  test('compact variant keeps one accessible identity and the readable wordmark', () => {
     render(<BrandLogo variant="compact" label="Messenger home" size="sm" />);
-
     const logo = screen.getByRole('img', { name: 'Messenger home' });
-    expect(within(logo).getByText('Yahoo! Security')).toBeInTheDocument();
-    expect(within(logo).getByText('Messenger 2.0')).toBeInTheDocument();
-    expectOptimizedAsset(logo.querySelector('img'), BRAND_ASSETS.icon);
-    expect(logo.querySelector('img')).toHaveAttribute('sizes', '20px');
-    expect(logo.querySelector('img')).toHaveAttribute('alt', '');
+    expect(within(logo).getByText('SECUBUZZ', { exact: true })).toBeInTheDocument();
+    expect(logo.querySelector('.sb-mark')).toHaveAttribute('data-artwork', 'ghost-mascot');
     expect(screen.getAllByRole('img')).toHaveLength(1);
   });
 
   test('keeps decorative branding out of the accessibility tree', () => {
     const { container } = render(<BrandLogo variant="compact" decorative />);
-
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(container.querySelector('.brand-logo')).toHaveAttribute('aria-hidden', 'true');
-    expect(container.querySelector('img')).toHaveAttribute('alt', '');
   });
 
-  test('BrandIcon uses the icon artwork without a duplicated text logo', () => {
-    render(<BrandIcon size="lg" label="Yahoo Messenger application" />);
-
-    const icon = screen.getByRole('img', { name: 'Yahoo Messenger application' });
-    expectOptimizedAsset(icon, BRAND_ASSETS.icon);
-    expect(icon).toHaveAttribute('sizes', '80px');
-    expect(screen.queryByText('Yahoo! Security')).not.toBeInTheDocument();
+  test('BrandIcon renders only the original mark without a duplicated wordmark', () => {
+    render(<BrandIcon size="lg" label="SecuBuzz application" />);
+    const icon = screen.getByRole('img', { name: 'SecuBuzz application' });
+    expect(icon).toHaveClass('sb-mark');
+    expect(icon.tagName).toBe('SPAN');
+    expect(icon).toHaveAttribute('data-artwork', 'ghost-mascot');
+    expect(screen.queryByText('SECUBUZZ')).not.toBeInTheDocument();
     expect(screen.getAllByRole('img')).toHaveLength(1);
-  });
-
-  test('requests responsive artwork widths for the large full logo', () => {
-    render(<BrandLogo size="lg" />);
-
-    const logo = screen.getByRole('img', { name: BRAND_NAME });
-    expectOptimizedAsset(logo, BRAND_ASSETS.full);
-    expect(logo).toHaveAttribute('sizes', '(max-width: 680px) 280px, 416px');
-    expect(logo).toHaveAttribute('width', '1784');
-    expect(logo).toHaveAttribute('height', '882');
   });
 });

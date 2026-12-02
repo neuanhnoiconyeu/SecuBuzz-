@@ -40,6 +40,7 @@ export type VoiceRoomSocketEvent =
   | { type: 'message-edited'; roomId: string; messageId: string; sequence: number }
   | { type: 'message-deleted'; roomId: string; messageId: string; sequence: number }
   | { type: 'room-deleted'; roomId: string }
+  | { type: 'room-catalog-changed'; roomId: string }
   | ({ type: 'presence-updated' } & VoiceRoomPresenceHint)
   | ({ type: 'profile-updated' } & UserProfileUpdated)
   | { type: 'reconnected' };
@@ -229,6 +230,9 @@ export class AuthenticatedSocketIoClient {
       });
       validated('voice-room:deleted', voiceRoomDeletedHint, (e: VoiceRoomDeletedHint) => {
         for (const listener of this.voiceRoomListeners) { try { listener({ type: 'room-deleted', ...e }); } catch { /* Isolate consumers. */ } }
+      });
+      validated('voice-room:catalog-changed', voiceRoomDeletedHint, (e: VoiceRoomDeletedHint) => {
+        for (const listener of this.voiceRoomListeners) { try { listener({ type: 'room-catalog-changed', ...e }); } catch { /* Isolate consumers. */ } }
       });
       validated('voice-room:presence', voiceRoomPresenceHint, (e: VoiceRoomPresenceHint) => {
         for (const listener of this.voiceRoomListeners) { try { listener({ type: 'presence-updated', ...e }); } catch { /* Isolate consumers. */ } }

@@ -1,0 +1,11 @@
+# Railway configuration for the SecuBuzz competition deployment.
+# Existing legacy services may read this file. Set these values in the Dashboard for new services.
+# Use one replica in one region and disable Serverless for the judging deployment.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/healthz"
+healthcheckTimeout = 300
+restartPolicyType = "ALWAYS"

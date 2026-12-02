@@ -31,6 +31,7 @@ export const SERVER_EVENTS = {
   voiceRoomMessageEdited: 'voice-room:message-edited',
   voiceRoomMessageDeleted: 'voice-room:message-deleted',
   voiceRoomDeleted: 'voice-room:deleted',
+  voiceRoomCatalogChanged: 'voice-room:catalog-changed',
   voiceRoomPresence: 'voice-room:presence',
   userProfileUpdated: 'user:profile-updated',
   /**

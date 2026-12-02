@@ -4,6 +4,9 @@ const { createPinRepository }=require('../database/pinRepository');
 const { projectMessage }=require('./service');
 const {projectMessageRevisions}=require('./edits');
 const v=require('./validation');
+const {createMetadataScope}=require('./metadataScope');
+const {projectGroupMessage}=require('./group');
+const {createGroupKeyRepository}=require('../e2ee/groupRepository');
 const MAX_PINS=50;
 const operationId=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 const fail=(code,status)=>{throw new AuthError(code,status);};
@@ -12,8 +15,10 @@ function input(body) {
         typeof body.pinned!=='boolean'||!operationId(body.operationId)||!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion<0)v.invalid();
     return body;
 }
-function createPinService({db,auth,conversations,limiter=createSqliteRateLimiter(db)}) {
+function createPinService({db,auth,conversations,groups,limiter=createSqliteRateLimiter(db)}) {
     const pins=createPinRepository(db), messages=conversations.repositories.messages;
+    const scope=createMetadataScope({db,conversations,groups});
+    const groupKeys=groups&&createGroupKeyRepository(db);
     const ack=(row,m)=>({conversationId:row.conversation_id,storageId:m.message_id,messageId:m.client_id,
         pinned:Boolean(row.pinned),version:row.result_version,operationId:row.operation_id});
     return {
@@ -25,16 +30,21 @@ function createPinService({db,auth,conversations,limiter=createSqliteRateLimiter
         },
         list(context,cid,query) {
             v.conversationId(cid);v.query(query,[]);
-            return db.transaction(()=>{
-                conversations.authorizeInTransaction(context,cid,{interaction:true});
-                return {conversationId:cid,version:pins.version(cid),items:pins.list(cid).map(row=>({message:projectMessageRevisions(db,projectMessage(row)),pinnedBy:row.pinned_by,pinnedAt:row.pinned_at}))};
-            }).deferred();
+            return scope.read(context,cid,authority=>{
+                const group=scope.isGroup(cid);
+                return {conversationId:cid,version:pins.version(cid),items:pins.list(cid)
+                    .filter(row=>authority.canSee(row.message_id)).map(row=>({
+                        message:group?projectGroupMessage(db,row,groupKeys.groupProof(cid,row.message_id)):projectMessageRevisions(db,projectMessage(row)),
+                        pinnedBy:row.pinned_by,pinnedAt:row.pinned_at,
+                    }))};
+            });
         },
         set(context,proof,id,body,query) {
             v.identifier(id);v.query(query,[]);const change=input(body);
             const original=messages.getAuthenticated(id);if(!original)fail('NOT_FOUND',404);
-            return conversations.withInteraction(context,proof,original.conversation_id,()=>{
+            return scope.write(context,proof,original.conversation_id,authority=>{
                 const row=messages.getAuthenticated(id),cid=row.conversation_id;
+                if(!authority.canSee(id))fail('NOT_FOUND',404);
                 const previous=pins.operation(context.userId,change.operationId);
                 if(previous){
                     if(previous.conversation_id!==cid||previous.message_id!==id||Boolean(previous.pinned)!==change.pinned||previous.expected_version!==change.expectedVersion)fail('IDEMPOTENCY_CONFLICT',409);

@@ -19,6 +19,28 @@ if (!globalThis.TextEncoder || !globalThis.TextDecoder) {
   globalThis.TextDecoder = globalThis.TextDecoder || TextDecoder
 }
 
+// jsdom 20 does not implement HTMLDialogElement modal methods; provide a minimal test-only
+// polyfill so components using the native <dialog> element (e.g. the AI consent dialog) can be
+// exercised. Production uses the real browser API.
+if (typeof window !== 'undefined' && window.HTMLDialogElement && !window.HTMLDialogElement.prototype.showModal) {
+  const proto = window.HTMLDialogElement.prototype;
+  try {
+    if (!Object.getOwnPropertyDescriptor(proto, 'open')) {
+      Object.defineProperty(proto, 'open', {
+        configurable: true,
+        get() { return this.hasAttribute('open'); },
+        set(value) { if (value) this.setAttribute('open', ''); else this.removeAttribute('open'); },
+      });
+    }
+  } catch { /* keep any jsdom-provided accessor */ }
+  proto.showModal = function () { this.setAttribute('open', ''); };
+  proto.show = function () { this.setAttribute('open', ''); };
+  proto.close = function () {
+    this.removeAttribute('open');
+    this.dispatchEvent(new window.Event('close'));
+  };
+}
+
 // Mock IntersectionObserver
 global.IntersectionObserver = class IntersectionObserver {
   constructor() {}

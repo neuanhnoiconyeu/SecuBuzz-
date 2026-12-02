@@ -1,0 +1,13 @@
+.dialog:global(.ui-dialog) { width: min(64rem, calc(100vw - 2rem)); max-width: none; }
+.presentation { min-width: 0; display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr); gap: .75rem; }
+.roomDetail { min-width: 0; }
+.presentation :global(.voice-room-panel) { overflow: visible; min-height: min(22rem, 52dvh); }
+.presentation :global(.voice-panel-header) { background: var(--color-surface-raised); }
+.presentation :global(.mobile-chat-back) { display: none; }
+.returnRow { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; padding-bottom: 0.5rem; }
+.returnRow p { margin: 0; }
+@media (max-width: 760px) {
+  .dialog:global(.ui-dialog) { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
+  .presentation { grid-template-columns: minmax(0, 1fr); }
+  .presentation :global(.voice-room-list) { max-height: 11rem; overflow-y: auto; }
+}

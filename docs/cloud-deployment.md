@@ -1,8 +1,15 @@
 # SecuBuzz cloud deployment (Railway, single instance)
 
+The current competition deployment uses the [Railway and LiveKit runbook](railway-livekit-deployment.md) and a sanitized source archive.
+
 This guide prepares a functional submission deployment from `main` (or the submission
 branch) without changing the stack: Node 24, Next.js, Socket.IO, SQLite and DATA.
 No Python service exists in this repository; AI is an optional unmounted Node module.
+
+> Fast-track competition deployment: see `docs/competition-deployment.md` for the
+> Railway/LiveKit/Gemini/Resend setup, restricted judge access, and the current
+> rate-limit caveat. `railway.toml` is present in this repository; Railway
+> config-as-code is supported for legacy services but the dashboard remains authoritative.
 
 ## Architecture
 
@@ -46,8 +53,19 @@ NEXT_PUBLIC_SECURE_CONTEXT_REQUIRED=true
 NEXT_PUBLIC_REALTIME_CONTRACT_READY=false
 NEXT_PUBLIC_ATTACHMENT_API_READY=false
 NEXT_PUBLIC_LIVEKIT_ENABLED=false
+NEXT_PUBLIC_DIRECT_CALLS_ENABLED=false
+NEXT_PUBLIC_VOICE_ROOMS_ENABLED=false
+NEXT_PUBLIC_LIVEKIT_URL=
 NEXT_PUBLIC_AI_REMOTE_READY=false
 ```
+
+`NEXT_PUBLIC_REALTIME_CONTRACT_READY=false` disables only the legacy
+`ApiRealtimeConnection` contract. The secure v2 messenger, presence, group and
+call-signaling transport uses same-origin `/socket.io` and does not require it.
+`NEXT_PUBLIC_ATTACHMENT_API_READY=false` disables only the legacy
+`YahooChatWindow` attachment uploader. Encrypted direct files and File Center use
+the authenticated encrypted-attachment path (`/api/attachments/limits`) and do
+not require the canonical `ATTACHMENTS_API_ENABLED` API.
 
 Do **not** set `AUTH_BACKEND_URL` for the production image; Caddy owns `/api` and
 `/socket.io`. With it unset, Next adds no proxy rewrites.
@@ -175,8 +193,10 @@ LIVEKIT_API_SECRET=<at least 32 characters>
 # LIVEKIT_ROOM_CONVERSATIONS is only for Voice Rooms, which remain blocked
 ```
 
-Build-time public flags: `NEXT_PUBLIC_DIRECT_CALLS_ENABLED=true` (or `NEXT_PUBLIC_LIVEKIT_ENABLED=true`)
-and `NEXT_PUBLIC_LIVEKIT_URL=wss://your-livekit-host`. Calls use WebRTC transport encryption to the SFU;
+Build-time public flags: `NEXT_PUBLIC_DIRECT_CALLS_ENABLED=true` (or `NEXT_PUBLIC_LIVEKIT_ENABLED=true`),
+`NEXT_PUBLIC_LIVEKIT_URL=wss://your-livekit-host`, and for Voice Rooms
+`NEXT_PUBLIC_VOICE_ROOMS_ENABLED=true`. The root Dockerfile exposes all three as build args.
+Calls use WebRTC transport encryption to the SFU;
 they are **not** media E2EE and must not be described as such. Message E2EE is independent. Revocation
 (logout, session expiry/revocation, block, conversation-access removal, disconnect) ends the call and
 deletes the room. Group Voice Rooms stay disabled until an approved `authorizeRoom` policy exists.

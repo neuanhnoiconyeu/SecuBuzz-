@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { BUZZ_COOLDOWN_MS, type BuzzEvent } from '../../../shared/buzz.ts';
 import type { DirectCallConversationResolver } from '../calls/config.ts';
 import { parseDirectParticipants } from '../calls/validation.ts';
-import { callAdapter } from './adapterCall.ts';
+import { callAdapter, forEachLimited } from './adapterCall.ts';
+import { mayReceive } from './authority.ts';
 import type { ServerClock } from './clock.ts';
 import type { ResolvedRealtimeConfig } from './config.ts';
 import type { EventGate } from './eventGate.ts';
@@ -27,7 +28,7 @@ export class BuzzRouter {
     return !connection.closed && connection.expiresAt > this.clock.nowMs() && connection.user.conversations.has(cid);
   }
   async handle(connection: Connection, cid: string): Promise<unknown> {
-    if (!this.resolver) return errorAck('unavailable');
+    if (!this.resolver && !this.config.authorizer?.isGroupConversation) return errorAck('unavailable');
     if (!this.current(connection, cid)) return errorAck('unauthorized_conversation');
     const now = this.clock.nowMs();
     for (const [user, until] of this.cooldowns) if (until <= now) this.cooldowns.delete(user);
@@ -37,6 +38,13 @@ export class BuzzRouter {
     this.cooldowns.set(connection.actor.userId, now + BUZZ_COOLDOWN_MS);
     const decision = await this.gate.evaluate(connection, CLIENT_EVENTS.buzzSend, { conversationId: cid }, { conversationId: cid });
     if (decision !== 'allow') return errorAck(decision === 'deny' ? 'policy_denied' : 'unavailable');
+    const classify = this.config.authorizer?.isGroupConversation?.bind(this.config.authorizer);
+    if (classify) {
+      const scope = await callAdapter(() => classify(connection.actor, cid), this.config.timing.adapterTimeoutMs);
+      if (!scope.ok) return errorAck('unavailable');
+      if (scope.value === true) return this.groupBuzz(connection, cid);
+    }
+    if (!this.resolver) return errorAck('unavailable');
     const result = await callAdapter(() => this.resolver!.resolveDirectConversation(connection.actor, cid), this.config.timing.adapterTimeoutMs);
     if (!result.ok) return errorAck('unavailable');
     if (!result.value) return errorAck('unauthorized_conversation');
@@ -59,6 +67,27 @@ export class BuzzRouter {
     let delivered = false;
     for (const { connection: target, sequence } of targets) if (this.current(target, cid) && target.user.snapshotSequence === sequence) {
       target.socket.volatile.emit(SERVER_EVENTS.buzzReceived, event); delivered = true;
+    }
+    return delivered ? event : errorAck('unavailable');
+  }
+  private async groupBuzz(sender: Connection, cid: string): Promise<unknown> {
+    if (!(await mayReceive(this.config, sender, cid))) return errorAck('unauthorized_conversation');
+    const event: BuzzEvent = { id: randomUUID(), conversationId: cid, userId: sender.actor.userId,
+      displayName: sender.actor.displayName, timestamp: this.clock.nowIso() };
+    const targets = this.registry.allConnections().filter(target =>
+      target.actor.userId !== sender.actor.userId && this.current(target, cid));
+    const authorized: Array<{ target: Connection; sequence: number }> = [];
+    await forEachLimited(targets, 8, async target => {
+      const sequence = target.user.snapshotSequence;
+      if (await mayReceive(this.config, target, cid) && sequence === target.user.snapshotSequence) authorized.push({ target, sequence });
+    });
+    if (!this.current(sender, cid) || !(await mayReceive(this.config, sender, cid))) return errorAck('unauthorized_conversation');
+    let delivered = false;
+    for (const { target, sequence } of authorized) {
+      if (!this.current(target, cid) || sequence !== target.user.snapshotSequence ||
+        this.registry.isBlockedPair(sender.actor.userId, target.actor.userId)) continue;
+      target.socket.volatile.emit(SERVER_EVENTS.buzzReceived, event);
+      delivered = true;
     }
     return delivered ? event : errorAck('unavailable');
   }

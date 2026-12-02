@@ -20,8 +20,9 @@ services:
       AUTH_ALLOWED_ORIGINS: http://localhost:3001
       AUTH_SESSION_TTL_SECONDS: "28800"
       AUTH_TRUST_PROXY_IPS: ""
-      # Confirmed Free Tier quota is staged while the remote feature remains off.
-      AI_REMOTE_ENABLED: "false"
+      # Gemini AI activation: key/consent secret come from the gitignored
+      # docker/secrets/livekit/backend.env env_file (compose.calls.yaml).
+      AI_REMOTE_ENABLED: "true"
       AI_PROVIDER: gemini
       GEMINI_MODEL: gemini-3.5-flash-lite
       AI_ALLOWED_ORIGINS: http://localhost:3001
@@ -105,7 +106,7 @@ services:
       NEXT_PUBLIC_REALTIME_CONTRACT_READY: "false"
       NEXT_PUBLIC_ATTACHMENT_API_READY: "false"
       NEXT_PUBLIC_LIVEKIT_ENABLED: "false"
-      NEXT_PUBLIC_AI_REMOTE_READY: "false"
+      NEXT_PUBLIC_AI_REMOTE_READY: "true"
     volumes:
       - type: bind
         source: ./client/src

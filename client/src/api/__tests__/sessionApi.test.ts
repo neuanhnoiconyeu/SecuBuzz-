@@ -30,6 +30,18 @@ function setup(...responses: Response[]) {
   return { service, fetcher, api: service.createSessionApi(alice) };
 }
 
+test('scoped voice room details and message actions use the authenticated transport', async () => {
+  const room = '/api/voice/rooms/groom-11111111-1111-4111-8111-111111111111';
+  const message = room + '/messages/22222222-2222-4222-8222-222222222222';
+  const current = () => response(200, { user: alice });
+  const { api, fetcher } = setup(current(), response(200, { room: {} }), current(),
+    current(), response(200, proof), response(200, { message: {} }), current());
+  await expect(api.request(room)).resolves.toEqual({ room: {} });
+  await expect(api.request(message, { method: 'PATCH', body: { body: 'Edited' } })).resolves.toEqual({ message: {} });
+  expect(fetcher.mock.calls.map(call => call[0])).toEqual(['/api/auth/me', room, '/api/auth/me', '/api/auth/me', '/api/auth/csrf', message, '/api/auth/me']);
+  api.dispose();
+});
+
 test('group device directory routes use the authenticated session transport', async () => {
   const get = setup(response(200, { user: alice }), response(200, { items: [] }), response(200, { user: alice }));
   await expect(get.api.request('/api/keys/group-devices')).resolves.toEqual({ items: [] });

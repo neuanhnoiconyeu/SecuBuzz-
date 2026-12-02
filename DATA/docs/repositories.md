@@ -200,4 +200,6 @@ Authorization, auditing and public result mapping remain with the service; no as
 
 `groupRevision(conversationId)` reads the current group membership revision and returns null when the group has no extension row. It is a read-only helper used by the key directory and is not an authorization boundary.
 
+`voiceRoomRole(groupId, userId)` returns the account's active role in an authenticated, unarchived group. `voiceRoomIds(userId)` lists active room IDs in groups that satisfy the same membership rule. The room service checks the session and applies the catalog feature and management policy before using either result.
+
 `realtimeGroupIds(userId)` returns the ids of active, unarchived groups the user belongs to for realtime room grants. `groupFileScope(conversationId, userId)` returns the group file authorization scope used by the encrypted attachment ledger. Both are read-only and not an authorization boundary on their own.

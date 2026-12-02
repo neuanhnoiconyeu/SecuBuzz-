@@ -190,6 +190,16 @@
 .voice-mini-return.ui-button { flex: 1 1 auto; }
 .voice-mini-playback.ui-button { min-height: 1.95rem; font-size: .72rem; }
 .voice-mini-error { margin: 0; font-size: .7rem; color: var(--color-error); overflow-wrap: anywhere; }
+.group-voice-dock { grid-column: 2 / -1; grid-row: 3; min-width: 0; padding: .35rem .6rem; }
+.group-voice-dock:empty { display: none; }
+.group-voice-dock .voice-mini-panel { max-width: 46rem; margin-inline: auto; }
+@media (min-width: 761px) {
+  .group-voice-dock .voice-mini-panel { flex-flow: row wrap; align-items: center; justify-content: space-between; }
+}
+@media (max-width: 760px) {
+  .group-voice-dock { grid-column: 1 / -1; grid-row: 4; }
+  .group-voice-dock .voice-mini-panel { padding: .32rem .45rem; }
+}
 .real-voice-dock .voice-mini-panel { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem .75rem; width: 100%; max-width: none; padding: .42rem .85rem; border: 0; border-top: 1px solid var(--color-brand-border); border-radius: 0; background: var(--color-surface-raised); box-shadow: none; }
 .real-voice-dock .voice-mini-panel.is-connected { border-top-color: var(--color-brand); }
 .real-voice-dock .voice-mini-panel.is-reconnecting { border-top-color: var(--color-warning); }

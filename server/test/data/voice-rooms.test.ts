@@ -6,6 +6,7 @@ import {DataStack, delay, ORIGIN} from './support/stack.ts';
 import {loadLiveKitConfig} from '../../src/livekit/index.ts';
 import {catalogRoomName} from '../../src/livekit/config.ts';
 import {SERVER_EVENTS} from '../../src/realtime/protocol.ts';
+import {groupVoiceRoomId} from '../../../shared/livekit.ts';
 
 test('DATA sessions issue shared-room tokens, enforce owner changes and disconnect deleted rooms without affecting DMs',async()=>{
  const apiKey='synthetic-room-key',apiSecret='synthetic-room-signing-secret-at-least-32';
@@ -140,6 +141,109 @@ test('pre-join /api/voice/presence and voice-room:presence reflect live room mem
   assert.deepEqual(outage.body.rooms,{});
   assert.equal(outage.body.version.epoch,loaded.body.version.epoch);
   assert.ok(outage.body.version.sequence>loaded.body.version.sequence);
+  viewerSocket.socket.disconnect();
+  await delay(30);
+ }finally{await stack.close();}
+});
+
+test('group-scoped voice rooms authorize on active membership, stay out of the community catalog and broadcast, and appear only in per-viewer presence',async()=>{
+ const apiKey='synthetic-room-key',apiSecret='synthetic-room-signing-secret-at-least-32';
+ const config=loadLiveKitConfig({NODE_ENV:'test',LIVEKIT_ENABLED:'true',LIVEKIT_URL:'ws://localhost:7880',LIVEKIT_API_KEY:apiKey,LIVEKIT_API_SECRET:apiSecret});
+ const activeByRoom=new Map<string,Array<{identity:string;name:string;metadata?:string}>>();
+ config.createRoomService=()=>({
+  async createRoom(){},
+  async deleteRoom(){},
+  async listRooms(names?:string[]){
+   const keys=names?.length?names:[...activeByRoom.keys()];
+   return keys.filter(name=>(activeByRoom.get(name)?.length??0)>0).map(name=>({name,numParticipants:activeByRoom.get(name)!.length}));
+  },
+  async listParticipants(roomName:string){return activeByRoom.get(roomName)??[];},
+  async removeParticipant(roomName:string,identity:string){
+   activeByRoom.set(roomName,(activeByRoom.get(roomName)??[]).filter(participant=>participant.identity!==identity));
+  },
+ } as unknown as ReturnType<typeof config.createRoomService>);
+
+ const stack=await DataStack.start({
+  // Group management rides DATA's feature gate; the injected object is test-harness
+  // configuration with the same shape loadFeatureConfig produces.
+  dependencies:{features:{groupApi:true,groupMessaging:true,groups:{maxMembers:50,maxPendingInvitationsPerGroup:20,maxPendingInvitationsPerInvitee:10}}},
+  bridge:{livekit:config,voiceRoomsEnabled:true}});
+ try{
+  const alice=await stack.person('grp-a','Alice Owner');
+  const bob=await stack.person('grp-b','Bob Member');
+  const carol=await stack.person('grp-c','Carol Outsider');
+
+  const created=await alice.browser.mutate('POST','/api/groups',{name:'Voice Group',description:null});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  const groupId=created.body.group.id as string;
+  const roomId=groupVoiceRoomId(groupId);
+
+  // Active members receive catalog-path tokens that map to the hashed group room name.
+  const ownerToken=await alice.browser.mutate('POST','/api/voice/token',{roomId});
+  assert.equal(ownerToken.status,200,JSON.stringify(ownerToken.body));
+  const claims=await new TokenVerifier(apiKey,apiSecret).verify(ownerToken.body.token);
+  assert.equal(claims.name,'Alice Owner');
+  assert.equal(claims.video?.room,catalogRoomName(roomId));
+  assert.equal(claims.video?.canPublishData,false);
+
+  // Non-members are refused, and malformed group ids fail closed like unknown rooms.
+  assert.equal((await carol.browser.mutate('POST','/api/voice/token',{roomId})).status,403);
+  assert.equal((await alice.browser.mutate('POST','/api/voice/token',{roomId:'group-not-a-uuid'})).status,403);
+  assert.equal((await alice.browser.mutate('POST','/api/voice/token',{roomId:'group-'})).status,403);
+
+  // Membership granted through the invitation flow admits a second member.
+  const invite=await alice.browser.mutate('POST',`/api/groups/${groupId}/invitations`,{userId:bob.id});
+  assert.equal(invite.status,201,JSON.stringify(invite.body));
+  const pending=await bob.browser.request('/api/groups/invitations');
+  const invitationId=pending.body.items.find((item:{groupId:string})=>item.groupId===groupId)?.id;
+  assert.ok(invitationId,'pending invitation is listed');
+  assert.equal((await bob.browser.mutate('POST',`/api/groups/invitations/${invitationId}/accept`)).status,200);
+  const memberToken=await bob.browser.mutate('POST','/api/voice/token',{roomId});
+  assert.equal(memberToken.status,200);
+  assert.equal((await new TokenVerifier(apiKey,apiSecret).verify(memberToken.body.token)).video?.room,catalogRoomName(roomId));
+
+  // Group rooms never leak into the community catalog or its broadcast presence.
+  const catalog=(await alice.browser.request('/api/voice/rooms')).body.items;
+  assert.ok(!catalog.some((room:{id:string})=>room.id===roomId));
+  const viewerSocket=await stack.connect(alice);
+  const mark=viewerSocket.mark();
+  activeByRoom.set(catalogRoomName(roomId),[
+   {identity:ownerToken.body.participantIdentity,name:'Alice Live',metadata:JSON.stringify({userId:alice.id,avatar:'initials',avatarUrl:null})},
+  ]);
+  await bob.browser.mutate('POST','/api/voice/token',{roomId:'lounge'});
+  const broadcast=await viewerSocket.waitFor(SERVER_EVENTS.voiceRoomPresence,(e:{status?:string;rooms?:Record<string,unknown>})=>e.status==='available',{since:mark,timeoutMs:6_000});
+  assert.equal(broadcast.rooms[roomId],undefined);
+  assert.ok('lounge' in broadcast.rooms);
+
+  // Per-viewer HTTP presence includes the member's group room with live occupancy...
+  const ownerPresence=await alice.browser.request('/api/voice/presence');
+  assert.equal(ownerPresence.status,200);
+  assert.equal(ownerPresence.body.status,'available');
+  assert.equal(ownerPresence.body.rooms[roomId]?.count??0,1);
+  assert.equal(ownerPresence.body.rooms[roomId]?.participants?.[0]?.userId,alice.id);
+
+  // ...while a non-member never sees the room id at all.
+  const outsiderPresence=await carol.browser.request('/api/voice/presence');
+  assert.equal(outsiderPresence.status,200);
+  assert.equal(outsiderPresence.body.status,'available');
+  assert.ok(!(roomId in outsiderPresence.body.rooms));
+  assert.ok('lounge' in outsiderPresence.body.rooms);
+
+  // Removed membership revokes both further admission and an established media session.
+  const roomName = catalogRoomName(roomId);
+  activeByRoom.get(roomName)!.push({identity:memberToken.body.participantIdentity,name:'Bob Live'});
+  const removed=await alice.browser.mutate('DELETE',`/api/groups/${groupId}/members/${bob.id}`);
+  assert.ok([200,204].includes(removed.status),`remove member: ${removed.status}`);
+  assert.equal((await bob.browser.mutate('POST','/api/voice/token',{roomId})).status,403);
+  const removedPresence=await bob.browser.request('/api/voice/presence');
+  assert.equal(removedPresence.body.status,'available');
+  assert.ok(!(roomId in removedPresence.body.rooms));
+  for(let attempt=0;attempt<30 && activeByRoom.get(roomName)?.some(person=>person.identity===memberToken.body.participantIdentity);attempt++)await delay(100);
+  assert.deepEqual(activeByRoom.get(roomName)?.map(person=>person.identity),[ownerToken.body.participantIdentity]);
+  assert.equal((await alice.browser.mutate('POST','/api/auth/logout')).status,204);
+  for(let attempt=0;attempt<30 && activeByRoom.get(roomName)?.length;attempt++)await delay(100);
+  assert.equal(activeByRoom.get(roomName)?.length,0);
+
   viewerSocket.socket.disconnect();
   await delay(30);
  }finally{await stack.close();}

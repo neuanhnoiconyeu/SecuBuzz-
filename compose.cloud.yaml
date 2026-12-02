@@ -1,0 +1,68 @@
+# Single-replica Linux cloud deployment. See docs/cloud-production-deployment.md.
+name: secubuzz-cloud
+services:
+  app:
+    image: secubuzz-competition:cloud
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: local
+    env_file: ${SECUBUZZ_CLOUD_ENV_FILE:-docker/secrets/cloud/app.env}
+    environment:
+      AUTH_ALLOWED_ORIGINS: https://${SECUBUZZ_PUBLIC_HOST:?Set the exact public hostname}
+      PASSWORD_RESET_APP_ORIGIN: https://${SECUBUZZ_PUBLIC_HOST:?Set the exact public hostname}
+      AUTH_TRUST_PROXY_IPS: 127.0.0.1
+      AUTH_ALLOW_HTTP_LOCAL: "false"
+      AUTH_REGISTRATION_ENABLED: "false"
+      GROUP_MESSAGING_ENABLED: "false"
+      AI_REMOTE_ENABLED: "false"
+    volumes:
+      - type: bind
+        source: ${SECUBUZZ_DATA_DIR:?Set the data directory on the mounted persistent disk}
+        target: /data
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "Promise.all(['/healthz', '/login'].map(path => fetch('http://127.0.0.1:8080' + path))).then(responses => process.exit(responses.every(response => response.ok) ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 6
+
+  edge:
+    profiles: [public]
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: local
+    environment:
+      SECUBUZZ_PUBLIC_HOST: ${SECUBUZZ_PUBLIC_HOST:?Set the exact public hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile.cloud:/etc/caddy/Caddyfile:ro
+      - edge-data:/data
+      - edge-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:2018/healthz]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  edge-data:
+  edge-config:

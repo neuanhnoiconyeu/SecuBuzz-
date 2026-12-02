@@ -1,15 +1,17 @@
-import { ArrowUpRight, Headphones, LogOut, Mic, MicOff, MonitorUp, Volume2 } from 'lucide-react';
+import { ArrowUpRight, Headphones, LogOut, Mic, MicOff, MonitorUp, Video, VideoOff, Volume2 } from 'lucide-react';
 import type { AuthUser } from '@/auth/authModel';
 import { ProfileAvatar } from '@/components/profile/ProfileAvatar';
 import { Button } from '@/components/ui';
 import type { PersistentVoiceSession } from '@/voice/usePersistentVoiceSession';
-import { VOICE_ROOMS } from '@/voice/voiceRooms';
+import { VOICE_ROOMS, type VoiceRoom } from '@/voice/voiceRooms';
+import type { LiveVoiceRoomController } from '@/voice/useLiveVoiceRoom';
 
-interface VoiceMiniPanelProps {
-  session: PersistentVoiceSession;
+type VoiceMiniPanelProps = {
   user?: AuthUser | undefined;
   onReturnToRoom(roomId: string): void;
-}
+} & ({ session: PersistentVoiceSession } | {
+  voice: LiveVoiceRoomController; room: VoiceRoom; groupName?: string | undefined;
+});
 
 const ACTIVE_VOICE_STATUSES = new Set([
   'requesting-token',
@@ -20,15 +22,16 @@ const ACTIVE_VOICE_STATUSES = new Set([
 ]);
 
 /** Compact persistent bar shown in Messenger while a Voice Room session stays active. */
-export function VoiceMiniPanel({ session, user, onReturnToRoom }: VoiceMiniPanelProps) {
-  const { voice, catalog } = session;
+export function VoiceMiniPanel(props: VoiceMiniPanelProps) {
+  const { user, onReturnToRoom } = props;
+  const voice = 'session' in props ? props.session.voice : props.voice;
   const activeRoomId = voice.targetRoomId;
   if (!activeRoomId || !ACTIVE_VOICE_STATUSES.has(voice.status)) return null;
 
-  const activeRoom =
-    catalog.rooms.find((room) => room.id === activeRoomId) ??
-    VOICE_ROOMS.find((room) => room.id === activeRoomId);
+  const activeRoom = 'session' in props ? props.session.catalog.rooms.find((room) => room.id === activeRoomId) ??
+    VOICE_ROOMS.find((room) => room.id === activeRoomId) : props.room;
   const roomName = activeRoom?.name ?? 'Voice Room';
+  const groupName = 'groupName' in props ? props.groupName : undefined;
 
   const joined = voice.status === 'connected' || voice.status === 'reconnecting';
   const reconnecting = voice.status === 'reconnecting';
@@ -65,6 +68,7 @@ export function VoiceMiniPanel({ session, user, onReturnToRoom }: VoiceMiniPanel
         )}
         <div className="voice-mini-panel-copy">
           <strong title={roomName}>{roomName}</strong>
+          {groupName && groupName !== roomName && <span className="voice-mini-panel-status">{groupName}</span>}
           <span className="voice-mini-panel-status">
             {statusText}
             {voice.screenShareEnabled && (
@@ -90,6 +94,13 @@ export function VoiceMiniPanel({ session, user, onReturnToRoom }: VoiceMiniPanel
         >
           {microphoneOn ? 'Mute' : 'Unmute'}
         </Button>
+
+        {groupName && <Button size="sm" variant={voice.cameraEnabled ? 'secondary' : 'outline'} className="voice-mini-btn"
+          disabled={!joined || (reconnecting && !voice.cameraEnabled) || voice.pending.video}
+          aria-label={voice.cameraEnabled ? 'Turn camera off' : 'Turn camera on'} aria-pressed={voice.cameraEnabled}
+          onClick={() => void voice.toggleDevice('video')}>
+          {voice.cameraEnabled ? <Video size={15} aria-hidden="true" /> : <VideoOff size={15} aria-hidden="true" />}
+        </Button>}
 
         <Button
           size="sm"

@@ -1,4 +1,5 @@
 import type { SessionApi } from '@/api/sessionApi';
+import { GROUP_EDIT_LIMIT, parseGroupEditProof, type GroupEditProof } from '../../../shared/groupMessageEdits';
 import type { GroupRegistration } from './groupCrypto';
 import {
   parseGroupDeviceRecord, parseGroupEnvelope, parseGroupEpoch, parseGroupKeyState,
@@ -20,10 +21,12 @@ export interface GroupStoredMessage {
   storageId: string; id: string; conversationId: string; senderId: string; senderName: string; timestamp: string;
   type: 'text'; encryption: GroupMessageEnvelope['encryption'] | null; storedAt: string; updatedAt: string;
   sequence: number; revision: number; state: 'active' | 'deleted'; deletedAt: string | null;
+  edit?: { proofs: GroupEditProof[]; envelope: GroupMessageEnvelope };
 }
+export type GroupEditRequest = { proof: GroupEditProof; envelope: GroupMessageEnvelope };
 
 export class GroupApi {
-  constructor(private readonly session: SessionApi) {}
+  constructor(readonly session: SessionApi) {}
 
   async registerDevice(body: GroupRegistration): Promise<GroupDeviceRecord> {
     const response = exact(await this.session.request('/api/keys/group-devices', { method: 'POST', body, status: [200, 201] }), ['device']);
@@ -58,20 +61,37 @@ export class GroupApi {
   }
 
   stored(input: unknown, conversationId: string): GroupStoredMessage {
+    const hasEdit = Object.prototype.hasOwnProperty.call(object(input), 'edit');
     const record = exact(input, ['storageId', 'id', 'conversationId', 'senderId', 'senderName', 'timestamp', 'type', 'encryption',
-      'storedAt', 'updatedAt', 'sequence', 'revision', 'state', 'deletedAt']);
+      'storedAt', 'updatedAt', 'sequence', 'revision', 'state', 'deletedAt', ...(hasEdit ? ['edit'] : [])]);
     if (record.conversationId !== conversationId || !Number.isSafeInteger(record.sequence) || (record.sequence as number) < 1 ||
       ![0, 1].includes(record.revision as number) || !['active', 'deleted'].includes(record.state as string)) throw new Error('Invalid group message.');
     if (record.state === 'deleted') {
-      if (record.encryption !== null || record.revision !== 1) throw new Error('Invalid group message.');
+      if (record.encryption !== null || record.revision !== 1 || hasEdit) throw new Error('Invalid group message.');
     } else {
       if (record.deletedAt !== null || record.revision !== 0) throw new Error('Invalid group message.');
       parseGroupEnvelope({
         id: record.id, conversationId: record.conversationId, senderId: record.senderId, senderName: record.senderName,
         timestamp: record.timestamp, type: record.type, encryption: record.encryption,
       });
+      if (hasEdit) {
+        const edit = exact(record.edit, ['proofs', 'envelope']);
+        if (!Array.isArray(edit.proofs) || !edit.proofs.length || edit.proofs.length > GROUP_EDIT_LIMIT ||
+            edit.proofs.some(proof => !parseGroupEditProof(proof))) throw new Error('Invalid group edits.');
+        parseGroupEnvelope(edit.envelope);
+      }
     }
     return record as unknown as GroupStoredMessage;
+  }
+
+  async edit(message: GroupStoredMessage, request: GroupEditRequest): Promise<void> {
+    const result = exact(await this.session.request(`/api/groups/${part(message.conversationId)}/messages/${part(message.storageId)}`,
+      { method: 'PATCH', body: request }), ['outcome', 'edit']);
+    const ack = exact(result.edit, ['conversationId', 'messageId', 'storageId', ...Object.keys(request.proof)]);
+    if (!['updated', 'duplicate'].includes(result.outcome as string) || ack.conversationId !== message.conversationId ||
+      ack.messageId !== message.id || ack.storageId !== message.storageId || Object.entries(request.proof).some(([key, value]) => ack[key] !== value)) {
+      throw new Error('Invalid group edit confirmation.');
+    }
   }
 
   async submit(envelope: GroupMessageEnvelope): Promise<GroupStoredMessage> {
@@ -92,6 +112,13 @@ export class GroupApi {
     if (items.some((item, index) => index > 0 && item.sequence >= items[index - 1]!.sequence)) throw new Error('Invalid group history order.');
     const nextCursor = response.nextCursor === null ? null : typeof response.nextCursor === 'string' ? response.nextCursor : (() => { throw new Error('Invalid cursor.'); })();
     return { items, nextCursor };
+  }
+
+  async message(groupId: string, storageId: string): Promise<GroupStoredMessage> {
+    const result = exact(await this.session.request(`/api/groups/${part(groupId)}/messages/${part(storageId)}`), ['message']);
+    const message = this.stored(result.message, groupId);
+    if (message.storageId !== storageId) throw new Error('Invalid group message.');
+    return message;
   }
 
   async remove(groupId: string, messageId: string): Promise<GroupStoredMessage> {

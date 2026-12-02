@@ -14,7 +14,7 @@ const terminal = (call: CallSnapshot) => call.status !== 'ringing' && call.statu
 const ok = (value: unknown): value is { status: 'ok'; call: unknown; calls?: unknown[] } => Boolean(value && typeof value === 'object' && 'status' in value && value.status === 'ok');
 
 /** Invitation state comes only from signaling; capture/publication/playback belongs to the shared room controller. */
-export function useLiveDirectCalls(client: DirectCallSignalingClient | null, service: LiveKitConnectionService | null, user: AuthUser) {
+export function useLiveDirectCalls(client: DirectCallSignalingClient | null, service: LiveKitConnectionService | null, user: AuthUser, mediaRestriction?: string) {
   const media = useLiveRoomMedia(service, user, allowedCall);
   const mediaRef = useRef(media); mediaRef.current = media;
   const [state, dispatch] = useReducer(directCallReducer, idleDirectCall);
@@ -181,10 +181,10 @@ export function useLiveDirectCalls(client: DirectCallSignalingClient | null, ser
     return () => window.clearTimeout(timer);
   }, [wire, ownedId, media.status, remoteCount, commit, service]);
 
-  const available = Boolean(client?.calls && client.mode === 'realtime' && signalStatus === 'connected' && user.isDemo === false && media.canJoin);
+  const available = Boolean(!mediaRestriction && client?.calls && client.mode === 'realtime' && signalStatus === 'connected' && user.isDemo === false && media.canJoin);
   const request = async (event: CallClientEventName, id: string) => {
     if (busyRef.current || !client?.calls || latest.current?.callId !== id) return;
-    if (event === C.accept && !available) { setError('Live call media is unavailable. You can decline this call.'); return; }
+    if (event === C.accept && !available) { setError(mediaRestriction ?? 'Live call media is unavailable. You can decline this call.'); return; }
     const epoch = generation.current; busyRef.current = true; setBusy(true); setError(null);
     if (event === C.accept) own(id);
     try {
@@ -200,7 +200,7 @@ export function useLiveDirectCalls(client: DirectCallSignalingClient | null, ser
     finally { if (epoch === generation.current) { busyRef.current = false; setBusy(false); } }
   };
   const start = async (conversationId: string, peer: DirectCallPeer, kind: DirectCallKind) => {
-    if (!available || busyRef.current || ui.current.phase !== 'idle' || !client?.calls) { setError('Authenticated calling and LiveKit must be configured before placing a call.'); return; }
+    if (!available || busyRef.current || ui.current.phase !== 'idle' || !client?.calls) { setError(mediaRestriction ?? 'Authenticated calling and LiveKit must be configured before placing a call.'); return; }
     const epoch = generation.current; busyRef.current = true; setBusy(true); setError(null);
     try {
       const body = { requestId: crypto.randomUUID(), conversationId, recipientId: peer.id, kind };
@@ -216,7 +216,7 @@ export function useLiveDirectCalls(client: DirectCallSignalingClient | null, ser
     } catch { if (epoch === generation.current) setError(callFailureMessage()); }
     finally { if (epoch === generation.current) { busyRef.current = false; setBusy(false); } }
   };
-  return { state, history, media, error, busy, available, signalStatus, ownedId, ringExpiresAt: wire?.status === 'ringing' ? Date.parse(wire.ringExpiresAt) : null, canStart: available && !busy && state.phase === 'idle', start,
+  return { state, history, media, error, busy, available, mediaRestriction, signalStatus, ownedId, ringExpiresAt: wire?.status === 'ringing' ? Date.parse(wire.ringExpiresAt) : null, canStart: available && !busy && state.phase === 'idle', start,
     accept: (id: string) => { void request(C.accept, id); }, decline: (id: string) => { void request(C.decline, id); },
     hangUp: (id: string) => stopRef.current(id), dismiss: (id: string) => {
       if (ui.current.phase === 'idle' || ui.current.call.id !== id || !isCallFinished(ui.current)) return;

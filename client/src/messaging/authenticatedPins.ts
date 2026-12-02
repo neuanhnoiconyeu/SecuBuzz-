@@ -1,12 +1,20 @@
-import { ApiError, safeApiMessage } from '@/api/sessionApi';
-import { E2eeError, type DirectConversation, type StoredMessage } from '@/security/e2ee/model';
+import { ApiError, safeApiMessage, type SessionApi } from '@/api/sessionApi';
+import { E2eeError, type StoredMessage } from '@/security/e2ee/model';
 import { exact, identifier, timestamp } from '@/security/e2ee/protocol';
-import { SecureMessagingSession, type DecryptedRow } from '@/security/e2ee/session';
+import type { DecryptedRow } from '@/security/e2ee/session';
 
-export interface AuthenticatedPin { message: StoredMessage; pinnedBy: string; pinnedAt: string }
-export interface PinCollection { conversationId: string; version: number; items: AuthenticatedPin[] }
-export interface AuthenticatedPinState {
-  collections: Record<string, PinCollection>; rows: Record<string, DecryptedRow[]>;
+type PinTarget = Pick<StoredMessage, 'id' | 'storageId' | 'conversationId' | 'senderId' | 'state'> & { encryption: { version: number } | null };
+type PinScope = { id: string; interactionAllowed: boolean; participants: readonly { id: string }[]; group?: boolean };
+type PinRow<M extends PinTarget> = Omit<DecryptedRow, 'message'> & { message: M };
+type PinSession<M extends PinTarget> = {
+  api: { session: SessionApi; stored(value: unknown, conversationId: string): M };
+  decryptStoredMessage(message: M): Promise<PinRow<M>>;
+  isCachedMessageCurrent?(message: M): Promise<boolean>;
+};
+export interface AuthenticatedPin<M extends PinTarget = StoredMessage> { message: M; pinnedBy: string; pinnedAt: string }
+export interface PinCollection<M extends PinTarget = StoredMessage> { conversationId: string; version: number; items: AuthenticatedPin<M>[] }
+export interface AuthenticatedPinState<M extends PinTarget = StoredMessage> {
+  collections: Record<string, PinCollection<M>>; rows: Record<string, PinRow<M>[]>;
   saving: Record<string, boolean>; errors: Record<string, string>;
 }
 interface Intent { operationId: string; pinned: boolean; expectedVersion: number }
@@ -19,23 +27,23 @@ const errorText = (e: unknown) => e instanceof ApiError && ['conflict', 'idempot
   : safeApiMessage(e, 'Could not update pinned messages. Try again.');
 
 /** Session-owned metadata, independent of message encryption and local Delete for Me preferences. */
-export class AuthenticatedPins {
-  private state: AuthenticatedPinState = { collections: {}, rows: {}, saving: {}, errors: {} };
+export class AuthenticatedPins<M extends PinTarget = StoredMessage> {
+  private state: AuthenticatedPinState<M> = { collections: {}, rows: {}, saving: {}, errors: {} };
   private listeners = new Set<() => void>();
-  private allowed = new Map<string, DirectConversation>();
+  private allowed = new Map<string, PinScope>();
   private generations = new Map<string, number>();
   private loads = new Map<string, { dirty: boolean; retryUnavailable: boolean; promise: Promise<void> }>();
   private changes = new Map<string, { id: string; pinned: boolean; promise: Promise<void> }>();
   private unresolved = new Map<string, Intent>();
   private abort = new AbortController();
   private active = true;
-  constructor(private readonly session: SecureMessagingSession) {}
+  constructor(private readonly session: PinSession<M>) {}
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
-  private update(patch: Partial<AuthenticatedPinState>) {
+  private update(patch: Partial<AuthenticatedPinState<M>>) {
     if (!this.active) return; this.state = { ...this.state, ...patch }; this.listeners.forEach(listener => listener());
   }
-  authorize(conversations: readonly DirectConversation[]) {
+  authorize(conversations: readonly PinScope[]) {
     const next = new Map(conversations.filter(c => c.interactionAllowed).map(c => [c.id, c]));
     const removed = [...this.allowed.keys()].filter(id => !next.has(id)); this.allowed = next;
     if (!removed.length) return;
@@ -44,14 +52,16 @@ export class AuthenticatedPins {
     this.update({ collections: retain(this.state.collections), rows: retain(this.state.rows), errors: retain(this.state.errors), saving: retain(this.state.saving) });
   }
   private current(cid: string, generation: number) { return this.active && this.allowed.has(cid) && (this.generations.get(cid) ?? 0) === generation; }
-  private parse(cid: string, input: unknown): PinCollection {
+  private parse(cid: string, input: unknown): PinCollection<M> {
     const v = exact(input, ['conversationId', 'version', 'items']);
     if (v.conversationId !== cid || !safeVersion(v.version) || !Array.isArray(v.items) || v.items.length > 50) throw new ApiError('invalid_response');
-    const seen = new Set<string>(), participants = this.allowed.get(cid)?.participants ?? [];
+    const seen = new Set<string>(), scope = this.allowed.get(cid);
+    const participants = scope?.participants ?? [];
     const items = v.items.map(item => {
       const pin = exact(item, ['message', 'pinnedBy', 'pinnedAt']); identifier(pin.pinnedBy); timestamp(pin.pinnedAt);
       const message = this.session.api.stored(pin.message, cid);
-      if (message.state !== 'active' || message.encryption?.version !== 2 || seen.has(message.id) || !participants.some(p => p.id === pin.pinnedBy) || !participants.some(p => p.id === message.senderId)) throw new ApiError('invalid_response');
+      if (message.state !== 'active' || message.encryption?.version !== (scope?.group ? 3 : 2) || seen.has(message.id)
+        || (!scope?.group && (!participants.some(p => p.id === pin.pinnedBy) || !participants.some(p => p.id === message.senderId)))) throw new ApiError('invalid_response');
       seen.add(message.id); return { message, pinnedBy: pin.pinnedBy as string, pinnedAt: pin.pinnedAt as string };
     });
     return { conversationId: cid, version: v.version, items };
@@ -66,15 +76,14 @@ export class AuthenticatedPins {
         const retry = job.retryUnavailable; job.retryUnavailable = false;
         const collection = this.parse(cid, await this.session.api.session.request(`/api/conversations/${part(cid)}/pins`, { signal: this.abort.signal }));
         if (!this.current(cid, generation)) return;
-        const rows = await Promise.all(collection.items.map(async (pin): Promise<DecryptedRow> => {
+        const rows = await Promise.all(collection.items.map(async (pin): Promise<PinRow<M>> => {
           const m = pin.message;
           const cached = this.state.rows[cid]?.find(row => row.message.id === m.id && JSON.stringify(row.message) === JSON.stringify(m));
-          if (m.encryption?.version !== 2) throw new ApiError('invalid_response');
           try {
             if (cached && cached.text === null && !retry) return cached;
             // DTO equality does not establish freshness across sessions/tabs. Reuse
             // verified plaintext only while its exact persisted head is still current.
-            if (cached && cached.text !== null && await this.session.isCachedMessageCurrent(cached.message)) return cached;
+            if (cached && cached.text !== null && await this.session.isCachedMessageCurrent?.(cached.message)) return cached;
             return await this.session.decryptStoredMessage(m);
           } catch (e) {
             if (e instanceof ApiError && ['unauthorized', 'forbidden', 'not_found'].includes(e.code)) throw e;
@@ -99,9 +108,10 @@ export class AuthenticatedPins {
     }).finally(() => { if (this.loads.get(cid) === job) this.loads.delete(cid); });
     this.loads.set(cid, job); return job.promise;
   }
-  set(message: StoredMessage, pinned: boolean): Promise<void> {
+  set(message: M, pinned: boolean): Promise<void> {
     const cid = message.conversationId, key = JSON.stringify([cid, message.storageId]);
-    if (!this.active || !this.allowed.has(cid) || message.encryption?.version !== 2 || (pinned && message.state !== 'active')) return Promise.reject(new Error('This message cannot be pinned.'));
+    const scope = this.allowed.get(cid);
+    if (!this.active || !scope || message.encryption?.version !== (scope.group ? 3 : 2) || (pinned && message.state !== 'active')) return Promise.reject(new Error('This message cannot be pinned.'));
     const existing = this.changes.get(cid);
     if (existing) return existing.id === message.storageId && existing.pinned === pinned ? existing.promise : Promise.reject(new Error('A pin change is still awaiting confirmation.'));
     const generation = this.generations.get(cid) ?? 0;

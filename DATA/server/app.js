@@ -11,6 +11,7 @@ const { AuthError,sendError }=require('./auth/errors');
 const { createSocialService }=require('./social/service');
 const { createSocialRouters }=require('./routes/social');
 const { createConversationService }=require('./conversations/service');
+const { createGroupPreferences }=require('./conversations/groupPreferences');
 const { createConversationRouter }=require('./routes/conversations');
 const { createMessageService }=require('./messaging/service');
 const { createGroupMessageService }=require('./messaging/group');
@@ -102,7 +103,9 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
         if(!voicePresenceHandler)return res.json({status:'unavailable',rooms:{}});
         Promise.resolve(voicePresenceHandler(req,res)).then(handled=>{if(!handled&&!res.headersSent)res.json({status:'unavailable',rooms:{}});},next);
     });
-    const voiceRooms=createVoiceRooms({db,auth,...(dependencies.limiter?{limiter:dependencies.limiter}:{})});
+    const voiceRoomsEnabled=dependencies.voiceRoomsEnabled ?? !config.production;
+    const voiceRooms=createVoiceRooms({db,auth,groupRoomsEnabled:features?.groupApi===true&&voiceRoomsEnabled,
+        legacyVoiceRoomsEnabled:dependencies.legacyVoiceRoomsEnabled!==false,...(dependencies.limiter?{limiter:dependencies.limiter}:{})});
     const voiceRoomChat=createVoiceRoomChat({db,auth,voiceRooms,...(dependencies.limiter?{limiter:dependencies.limiter}:{})});
     app.use('/api/voice/rooms',createVoiceRoomChatRouter(voiceRoomChat,middleware));
     app.use('/api/voice/rooms',createVoiceRoomRouter(voiceRooms,middleware));
@@ -131,17 +134,18 @@ function createApp({db,config=loadAuthConfig(),messageOptions={},features=DISABL
     const messaging=createMessageService({recipientKeyVerifier:keys.verifier,...messageOptions,db,auth,conversations,attachments:encryptedAttachments,
         verifyKeysInTransaction:keys.verifyInTransaction,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
     const messageRouters=createMessageRouters(messaging,middleware);
-    const pins=createPinService({db,auth,conversations,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
+    const pins=createPinService({db,auth,conversations,groups,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
     const pinRouters=createPinRouters(pins,middleware);
     app.use('/api/conversations',pinRouters.conversations);
     app.use('/api/messages',pinRouters.messages);
-    const reactions=createReactionService({db,auth,conversations,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
+    const reactions=createReactionService({db,auth,conversations,groups,...(dependencies.limiter ? {limiter:dependencies.limiter} : {})});
     const reactionRouters=createReactionRouters(reactions,middleware);
     app.use('/api/conversations',reactionRouters.conversations);
     app.use('/api/messages',reactionRouters.messages);
     // Exact history routes precede the metadata router; every other path falls through.
     app.use('/api/conversations',messageRouters.history);
-    app.use('/api/conversations',createConversationRouter(conversations,middleware));
+    const groupPreferences=createGroupPreferences({db,groups,repositories:conversations.repositories});
+    app.use('/api/conversations',createConversationRouter(conversations,middleware,groupPreferences));
     app.use('/api/messages',messageRouters.lifecycle);
     const groupKeys=createGroupKeyService({db,auth,groups});
     // An explicit null in messageOptions is the test harness saying "no verifier"; it must not

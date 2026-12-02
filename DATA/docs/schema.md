@@ -1,6 +1,6 @@
 # DATA schema and ERD
 
-Current working-tree schema is version 20 (`0020-ai-input-tpm.sql`).
+The current schema is version 27. `0026-group-voice-rooms.sql` adds the immutable `VoiceRooms.group_id` and `GroupVoiceMediaGrants`. `0027-group-message-edits.sql` adds the append-only `GroupMessageEditRevisions` table. See the [competition integration report](../../docs/competition-data-integration.md).
 The additive group schema is documented below. The existing DB-4B key schema is unchanged:
 `0007-recipient-keys.sql` adds DeviceKeys
 (public signing/agreement points, self-signature, account ownership, stable deviceId,

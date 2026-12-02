@@ -41,16 +41,16 @@ function page(input,actor) {
 const CONVERSATION_THEME_IDS = ['default', 'ocean', 'sunset', 'forest', 'berry', 'midnight'];
 const controls = /[\u0000-\u001f\u007f-\u009f]/u;
 
-function preferencesPatch(body, participantIds) {
+function preferencesPatch(body, participantIds, { group = false } = {}) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) invalid();
     const keys = Object.keys(body);
-    if (!keys.length || keys.some(key => !['themeId', 'nicknames', 'operationId'].includes(key))) invalid();
+    if (!keys.some(key => key !== 'operationId') || keys.some(key => !['themeId', 'nicknames', 'operationId'].includes(key))) invalid();
     const patch = {};
     if (Object.prototype.hasOwnProperty.call(body, 'operationId')) {
         if (typeof body.operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.operationId)) invalid('operationId');
         patch.operationId = body.operationId;
     }
-    if (Boolean(body.nicknames) !== Boolean(patch.operationId)) invalid('operationId');
+    if (group ? !patch.operationId : Boolean(body.nicknames) !== Boolean(patch.operationId)) invalid('operationId');
     if (Object.prototype.hasOwnProperty.call(body, 'themeId')) {
         if (typeof body.themeId !== 'string' || !CONVERSATION_THEME_IDS.includes(body.themeId)) invalid('themeId');
         patch.themeId = body.themeId;
