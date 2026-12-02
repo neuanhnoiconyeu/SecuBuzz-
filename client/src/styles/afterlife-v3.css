@@ -844,7 +844,6 @@
   background: var(--al3-chrome);
   border-radius: 6px 6px 0 0;
 }
-.floating-call-panel { position: relative; overflow: hidden; }
 .floating-call-header { border-bottom: 1px solid var(--al3-line); }
 .floating-call-header h2 { font-family: var(--al3-font-pixel); font-weight: 400; letter-spacing: 0.03em; }
 .direct-call-stage { position: relative; border: 1px solid var(--al3-line); border-radius: 5px; overflow: hidden; }

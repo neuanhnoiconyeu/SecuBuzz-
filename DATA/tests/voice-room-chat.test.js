@@ -155,12 +155,12 @@ test('v17 deployment requires migrations 0018/0019 for chat lifecycle and preser
     assert.deepEqual(db.prepare('SELECT * FROM VoiceRooms ORDER BY room_id').all(), roomsBefore);
     assert.deepEqual(db.prepare('SELECT * FROM VoiceRoomMessages ORDER BY message_seq').all(), msgsBefore);
 
-    assert.deepEqual(migrate(db), { version: 25, applied: loadPinnedMigrations('fullstack').slice(17).map(entry => entry.name) });
+    assert.deepEqual(migrate(db), { version: 27, applied: loadPinnedMigrations('fullstack').slice(17).map(entry => entry.name) });
     assert.doesNotThrow(createChat);
-    assert.deepEqual(db.prepare('SELECT * FROM VoiceRooms ORDER BY room_id').all(), roomsBefore);
+    assert.deepEqual(db.prepare('SELECT * FROM VoiceRooms ORDER BY room_id').all(), roomsBefore.map(room => ({...room, group_id: null})));
     assert.deepEqual(db.prepare('SELECT * FROM VoiceRoomMessages ORDER BY message_seq').all(), msgsBefore.map((m) => ({ ...m, edited_at: null, deleted_at: null })));
     assert.deepEqual(db.prepare('SELECT * FROM SchemaMigrations WHERE version <= 17 ORDER BY version').all(), ledgerBefore);
-    assert.deepEqual(migrate(db), { version: 25, applied: [] });
+    assert.deepEqual(migrate(db), { version: 27, applied: [] });
     assert.deepEqual(db.pragma('foreign_key_check'), []);
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
     assert.equal(db.prepare("SELECT 1 FROM sqlite_sequence WHERE name = 'VoiceRoomMessages'").get(), undefined);
@@ -175,7 +175,7 @@ test('v17 deployment requires migrations 0018/0019 for chat lifecycle and preser
 
     const isolated = new Database(':memory:');
     isolated.pragma('foreign_keys = ON');
-    assert.equal(migrate(isolated).version, 25);
+    assert.equal(migrate(isolated).version, 27);
     isolated.close();
 });
 
@@ -641,4 +641,3 @@ test('voice rooms preserve account display names without leaking DM nicknames, u
     assert.equal(presenceRes.status, 200);
     assert.deepEqual(presenceRes.body, { status: 'unavailable', rooms: {} });
 });
-

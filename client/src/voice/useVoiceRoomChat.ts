@@ -609,4 +609,3 @@ export function useVoiceRoomChat({
 }
 
 export type VoiceRoomChatController = ReturnType<typeof useVoiceRoomChat>;
-

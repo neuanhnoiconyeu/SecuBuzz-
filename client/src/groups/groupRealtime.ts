@@ -2,6 +2,8 @@ import type { SessionApi } from '@/api/sessionApi';
 import { AuthenticatedSocketIoClient } from '@/realtime/AuthenticatedSocketIoClient';
 import type { GroupMessageEnvelope } from './groupCrypto';
 import type { PersistenceAck } from '@/security/e2ee/session';
+import type { TypingUpdate } from '@/realtime/authenticatedProtocol';
+import type { BuzzEvent } from '../../../shared/buzz';
 
 export interface GroupRealtimeHandlers {
   /** Must authenticate/decrypt before returning true; false withholds the delivery receipt. */
@@ -10,6 +12,11 @@ export interface GroupRealtimeHandlers {
   onDeleted(): void;
   onUpdated(): void;
   onConnection(connected: boolean): void;
+  onTyping?(event: TypingUpdate): void;
+  onBuzz?(event: BuzzEvent): void;
+  onReactions?(): void;
+  onPins?(): void;
+  onEdited?(): void;
 }
 
 export interface GroupRealtimeOptions {
@@ -25,6 +32,7 @@ export interface GroupRealtimeOptions {
 export class GroupRealtime {
   private readonly client: AuthenticatedSocketIoClient;
   private groupId: string | null = null;
+  private watched = new Set<string>();
   private disposed = false;
 
   constructor(api: SessionApi, origin: string, handlers: GroupRealtimeHandlers, options: GroupRealtimeOptions = {}) {
@@ -34,10 +42,14 @@ export class GroupRealtime {
       groupMessage: async envelope => this.disposed ? false : handlers.onMessage(envelope),
       keys: () => { if (!this.disposed) handlers.onKeysChanged(); },
       receipt: () => {},
-      typing: () => {},
+      typing: event => { if (!this.disposed && this.watched.has(event.conversationId)) handlers.onTyping?.(event); },
+      buzz: event => { if (!this.disposed && this.watched.has(event.conversationId)) handlers.onBuzz?.(event); },
       presence: () => {},
       updated: () => { if (!this.disposed) handlers.onUpdated(); },
       deleted: () => { if (!this.disposed) handlers.onDeleted(); },
+      edited: event => { if (!this.disposed && event.conversationId === this.groupId) handlers.onEdited?.(); },
+      reactions: event => { if (!this.disposed && event.conversationId === this.groupId) handlers.onReactions?.(); },
+      pins: event => { if (!this.disposed && event.conversationId === this.groupId) handlers.onPins?.(); },
     }, origin, undefined, options.groupDeviceProof);
   }
 
@@ -47,18 +59,31 @@ export class GroupRealtime {
     if (this.disposed) return;
     const changed = this.groupId !== groupId;
     this.groupId = groupId;
-    this.client.setGroupScopes([groupId]);
+    this.watched = new Set([groupId]);
+    this.client.setGroupScopes([...this.watched]);
     if (changed && this.client.connected) this.client.refreshRooms();
     else this.client.start();
+  }
+
+  watchGroups(ids: readonly string[]): void {
+    if (this.disposed) return;
+    this.watched = new Set(ids);
+    this.client.setGroupScopes(ids);
+    if (ids.length) this.client.reconnect();
   }
 
   /** Stop accepting group events locally after a 404/removal. The server also revokes the room. */
   revoke(): void {
     this.groupId = null;
+    this.watched.clear();
     this.client.setGroupScopes([]);
   }
 
   reconnect(): void { if (!this.disposed) this.client.reconnect(); }
+
+  typing(): void { if (this.groupId && !this.disposed) this.client.typing(this.groupId); }
+  stopTyping(): void { if (this.groupId && !this.disposed) this.client.stopTyping(this.groupId); }
+  buzz(cid: string): Promise<BuzzEvent> { return this.client.buzz(cid); }
 
   send(envelope: GroupMessageEnvelope): Promise<PersistenceAck> {
     if (this.disposed || !this.client.connected) return Promise.reject(new Error('Group realtime is offline.'));

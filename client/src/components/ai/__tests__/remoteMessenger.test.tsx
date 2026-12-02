@@ -45,8 +45,16 @@ test('Messenger offers no AI handoffs while the provider refuses Messenger conte
   expect(screen.queryByRole('menuitem', { name: /Ask @Secu|selected message/ })).not.toBeInTheDocument();
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('button', { name: 'AI Hub' }));
   fireEvent.click(screen.getByRole('button', { name: /^Explain/ }));
-  expect(screen.getByText(AI_REMOTE_DISCLOSURE.text)).toBeInTheDocument();
+  expect(screen.getByText(/Google Gemini \(free tier\)/)).toBeInTheDocument();
+  expect(screen.getByText(/consent required before sending/i)).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Text to work with' })).toHaveValue('');
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Text to work with' }), { target: { value: 'Selected words' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Run Explain' }));
+  const consentDialog = screen.getByRole('dialog');
+  expect(within(consentDialog).getByText(AI_REMOTE_DISCLOSURE.text)).toBeInTheDocument();
+  fireEvent.click(within(consentDialog).getByRole('button', { name: 'Not now' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(fetch).not.toHaveBeenCalled();
 });
 

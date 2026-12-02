@@ -8,6 +8,7 @@ import { AuthenticatedPins } from '@/messaging/authenticatedPins';
 import { AuthenticatedReactions } from '@/messaging/authenticatedReactions';
 import { notifyViewerNicknamesChanged } from '@/voice/viewerVoiceNames';
 import type { BuzzEvent } from '../../../shared/buzz';
+import { measureMessageStage } from '@/messaging/messageTiming';
 
 export interface SecureLiveState {
   buzz?: BuzzEvent;
@@ -255,6 +256,7 @@ export class SecureRealtimeWorkspace {
         this.update({ rows: { ...this.state.rows, [cid]: rows }, cursors: { ...this.state.cursors,
           [cid]: Object.prototype.hasOwnProperty.call(this.state.cursors, cid) ? this.state.cursors[cid]! : headCursor },
           unread: { ...this.state.unread, [cid]: unread } });
+        for (const incoming of newPeerRows) measureMessageStage('reconcile-end', incoming.message.id);
         this.markVisibleRead(cid);
       } while (job.dirty && this.active && this.readable(cid));
     };
@@ -285,13 +287,16 @@ export class SecureRealtimeWorkspace {
     const baseline = Object.prototype.hasOwnProperty.call(this.state.rows, cid)
       ? Math.max(0, ...(this.state.rows[cid] ?? []).map(row => row.message.sequence)) : null;
     try {
+      measureMessageStage('receive-decrypt-start', envelope.id);
       await this.session.decryptIncoming(envelope);
+      measureMessageStage('receive-decrypt-end', envelope.id);
       if (!this.active || version !== this.accessVersion(cid) || !this.allowed(cid)) return false;
       const id = key(cid, envelope.id), first = !this.liveSeen.has(id);
       this.liveSeen.add(id); if (this.liveSeen.size > 10000) this.liveSeen.delete(this.liveSeen.values().next().value!);
       if (first && envelope.senderId !== this.session.api.session.actor.id && !(this.selected === cid && this.visible) &&
         !this.state.rows[cid]?.some(r => r.message.id === envelope.id)) this.update({ unread: { ...this.state.unread, [cid]: (this.state.unread[cid] ?? 0) + 1 } });
       await this.sync(cid);
+      measureMessageStage('reconcile-end', envelope.id);
       const found = this.state.rows[cid]?.find(r => r.message.id === envelope.id);
       const accepted = this.active && version === this.accessVersion(cid) && this.allowed(cid) && !!found && found.text !== null &&
         found.message.state === 'active' && wire(found.message as EnvelopeV2) === wire(envelope);
@@ -347,9 +352,14 @@ export class SecureRealtimeWorkspace {
   }
   async send(cid: string, name: string, text: string, mode: 'live' | 'rest', progress: SendProgress,messageId?:string) {
     if (!this.allowed(cid)) throw new ApiError('forbidden'); this.stopTyping();
+    const version = this.accessVersion(cid);
     try {
       const result = messageId ? await this.session.send(cid,name,text,mode==='live'?this.transport.send:undefined,progress,messageId) : await this.session.send(cid, name, text, mode === 'live' ? this.transport.send : undefined, progress);
-      progress('Persisted — delivery pending'); await this.sync(cid).catch(e=>this.fail(cid,e)); return result;
+      progress('Persisted — delivery pending');
+      if (this.active && version === this.accessVersion(cid) && this.allowed(cid)) {
+        void this.sync(cid).catch(() => {});
+      }
+      return result;
     } catch (e) { await this.sendFailure(cid, e); throw e; }
   }
   async retry(cid: string, mode: 'live' | 'rest', progress: SendProgress) {

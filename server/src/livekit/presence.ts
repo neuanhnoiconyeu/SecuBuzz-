@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ParticipantInfo_State, type RoomServiceClient } from 'livekit-server-sdk';
 import {
   LIVEKIT_PRESENCE_PATH,
+  isGroupVoiceRoomId,
   type VoicePresenceAvatar,
   type VoiceRoomPresenceEntry,
   type VoiceRoomPresenceParticipant,
@@ -106,7 +107,7 @@ export function createLiveKitPresenceService(options: LiveKitPresenceServiceOpti
   let sequence = 0;
   let inFlight: ReturnType<LiveKitPresenceService['collect']> | null = null;
 
-  async function collectRaw(): Promise<{
+  async function collectRooms(roomIds: readonly string[]): Promise<{
     readonly status: 'available' | 'unavailable';
     readonly rooms: Readonly<Record<string, VoiceRoomPresenceEntry>>;
     readonly signature: string;
@@ -121,7 +122,6 @@ export function createLiveKitPresenceService(options: LiveKitPresenceServiceOpti
       return { status: 'unavailable', rooms: {}, signature: 'unavailable' };
     }
 
-    const roomIds = options.listRoomIds();
     const byLkName = new Map<string, string>();
     for (const roomId of roomIds) byLkName.set(catalogRoomName(roomId), roomId);
     const rooms: Record<string, VoiceRoomPresenceEntry> = {};
@@ -189,11 +189,16 @@ export function createLiveKitPresenceService(options: LiveKitPresenceServiceOpti
     }
   }
 
+  function collectRaw(): ReturnType<LiveKitPresenceService['collect']> {
+    const collected = collectRooms(options.listRoomIds())
+      .catch(() => ({ status: 'unavailable' as const, rooms: {}, signature: 'unavailable' }));
+    return collected.then(result => ({ ...result, version: { epoch, sequence: ++sequence } }))
+      .finally(() => { inFlight = null; });
+  }
+
   function collect(): ReturnType<LiveKitPresenceService['collect']> {
     if (inFlight) return inFlight;
-    inFlight = collectRaw().catch(() => ({ status: 'unavailable' as const, rooms: {}, signature: 'unavailable' }))
-      .then(result => ({ ...result, version: { epoch, sequence: ++sequence } }))
-      .finally(() => { inFlight = null; });
+    inFlight = collectRaw();
     return inFlight;
   }
 
@@ -221,7 +226,24 @@ export function createLiveKitPresenceService(options: LiveKitPresenceServiceOpti
 
   async function snapshotForViewer(actor: RealtimeActor): Promise<VoiceRoomPresenceSnapshot> {
     const collected = await collect();
-    return project(collected, actor.userId, options.listRoomIds(actor));
+    const allowedRoomIds = options.listRoomIds(actor);
+    const groupRoomIds = allowedRoomIds.filter(isGroupVoiceRoomId);
+    if (groupRoomIds.length === 0) return project(collected, actor.userId, allowedRoomIds);
+    // Group-scoped rooms are collected per viewer and never enter the shared broadcast cache.
+    const groupRooms = await collectRooms(groupRoomIds);
+    if (groupRooms.status !== 'available') {
+      // Omit group rooms honestly instead of reporting a false zero occupancy.
+      return project(collected, actor.userId, allowedRoomIds.filter((id) => !isGroupVoiceRoomId(id)));
+    }
+    return project(
+      {
+        status: collected.status,
+        rooms: { ...collected.rooms, ...groupRooms.rooms },
+        version: collected.version,
+      },
+      actor.userId,
+      allowedRoomIds,
+    );
   }
 
   return { collect, project, snapshotForViewer };

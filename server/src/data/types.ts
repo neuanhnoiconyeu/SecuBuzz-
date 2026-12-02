@@ -114,9 +114,13 @@ export interface DataAdapters {
 
 export interface DataApplication {
   readonly voiceRooms?: {
-    authorize(context: DataContext, id: string): { id: string } | null;
+    authorize(context: DataContext, id: string, options?: { includeDeleted?: boolean }): { id: string; groupId?: string } | null;
     list?(context: DataContext): { items: readonly { id: string }[] };
     ids?(): readonly string[];
+    groupIds?(context: DataContext): readonly string[];
+    mediaGrants?(): readonly { roomId: string; identity: string; userId: string; sessionId: string; retainUntil: number; groupId: string }[];
+    recordMediaGrant?(context: DataContext, id: string, identity: string, retainUntil: number): void;
+    removeMediaGrant?(id: string, identity: string, until: number): void;
     deleted(): { id: string; deletedAt: string }[];
     setCleanup(handler: ((id: string) => Promise<void>) | null): void;
   };

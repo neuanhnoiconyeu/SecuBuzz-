@@ -9,14 +9,14 @@ const checksum = sql => createHash('sha256').update(sql.replace(/\r\n/g, '\n')).
 
 function loadPinnedMigrations(lineage) {
     const names = lineage === 'main'
-        ? [...manifests.common, ...manifests.mainHistory, ...manifests.mainForward]
+        ? [...manifests.common, ...manifests.mainHistory, ...manifests.mainForward, ...manifests.sharedForward]
         : lineage === 'fullstack'
-            ? [...manifests.common, ...manifests.fullstackHistory, ...manifests.fullstackForward]
+            ? [...manifests.common, ...manifests.fullstackHistory, ...manifests.fullstackForward, ...manifests.sharedForward]
             : fail('UNKNOWN_MIGRATION_LINEAGE');
     const pinnedNames = Object.keys(manifests.sha256).sort();
     const diskNames = fs.readdirSync(migrationDirectory).filter(name => /^\d{4}-[a-z0-9-]+\.sql$/.test(name)).sort();
     if (JSON.stringify(diskNames) !== JSON.stringify(pinnedNames)
-        || names.length !== 25 || new Set(names).size !== 25
+        || new Set(names).size !== names.length
         || names.some((name, index) => Number(name.slice(0, 4)) !== index + 1 || !manifests.sha256[name])) {
         fail('INVALID_MIGRATION_MANIFEST');
     }

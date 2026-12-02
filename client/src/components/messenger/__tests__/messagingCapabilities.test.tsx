@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MessageComposer } from '../MessageComposer';
 import { MessageList } from '../MessageList';
-import { DEMO_MESSAGING_CAPABILITIES, REAL_ACCOUNT_MESSAGING_CAPABILITIES } from '@/messaging/messagingCapabilities';
+import { DEMO_MESSAGING_CAPABILITIES, GROUP_MESSAGING_CAPABILITIES, REAL_ACCOUNT_MESSAGING_CAPABILITIES } from '@/messaging/messagingCapabilities';
 import type { ChatMessage } from '@/messaging/messageModel';
 
 const message: ChatMessage = { id: 'message', conversationId: 'chat', senderId: 'self', senderName: 'You',
@@ -106,4 +106,31 @@ test('demo controls retain their existing defaults', () => {
   }
   expect(Object.isFrozen(DEMO_MESSAGING_CAPABILITIES)).toBe(true);
   expect(Object.isFrozen(REAL_ACCOUNT_MESSAGING_CAPABILITIES)).toBe(true);
+});
+
+test('authenticated text clears while sending and restores the draft when confirmation fails', async () => {
+  let finish!: (accepted: boolean) => void;
+  const send = jest.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+  render(<MessageComposer {...composer} onSend={send} clearTextWhileSending />);
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: 'Recoverable draft' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(send).toHaveBeenCalledWith('Recoverable draft');
+  expect(input).toHaveValue('');
+  finish(false);
+  await waitFor(() => expect(input).toHaveValue('Recoverable draft'));
+});
+
+test('the group profile keeps the shared composer surface but drops direct-only operations', () => {
+  expect(Object.isFrozen(GROUP_MESSAGING_CAPABILITIES)).toBe(true);
+  expect(GROUP_MESSAGING_CAPABILITIES).toMatchObject({ sendMessages: true, retryMessages: true, emoji: true,
+    reply: true, forward: true, edit: true, deleteForMe: true, unsendForEveryone: true,
+    pin: true, reactions: true, attachments: true, voiceMessages: true, directCalls: false, buzz: false });
+  render(<MessageComposer {...composer} onSend={jest.fn()} capabilities={GROUP_MESSAGING_CAPABILITIES} />);
+  for (const name of ['Insert emoji', 'Attach files or images', 'Record voice message']) {
+    expect(screen.getByRole('button', { name })).toBeEnabled();
+  }
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Group text' } });
+  expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Send BUZZ alert' })).not.toBeInTheDocument();
 });

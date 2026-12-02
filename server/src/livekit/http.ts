@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { LIVEKIT_CALL_ID, LIVEKIT_CALL_TOKEN_PATH, LIVEKIT_ROOM_ID, LIVEKIT_TOKEN_PATH } from '../../../shared/livekit.ts';
+import { LIVEKIT_CALL_ID, LIVEKIT_CALL_TOKEN_PATH, LIVEKIT_ROOM_ID, LIVEKIT_TOKEN_PATH, type LiveKitConnectionDetails } from '../../../shared/livekit.ts';
 import type { RealtimeServerHandle } from '../realtime/server.ts';
 import { callAdapter } from '../realtime/adapterCall.ts';
 import { normalizeOrigin } from '../realtime/config.ts';
@@ -26,6 +26,7 @@ export interface LiveKitHttpOptions {
   readonly authorizeCatalogRoom?: (actor: RealtimeActor, roomId: string) => Promise<boolean>;
   readonly prepareCatalogRoom?: (actor: RealtimeActor, roomId: string) => Promise<boolean>;
   readonly catalogParticipantMetadata?: (actor: RealtimeActor, roomId: string) => Promise<string | undefined>;
+  readonly onCatalogTokenIssued?: (actor: RealtimeActor, details: LiveKitConnectionDetails) => void;
   readonly adapterTimeoutMs?: number;
 }
 
@@ -157,6 +158,7 @@ export function createLiveKitHttpHandler(options: LiveKitHttpOptions) {
         const details = await config.issueCatalogToken(roomId, actor, active.session.expiresAt, metadata);
         const current = await authorize();
         if (!current.ok || current.value !== true) return reject(403, 'room_forbidden');
+        options.onCatalogTokenIssued?.(actor, details);
         json(response, 200, details); return true;
       }
       const room = config.room(roomId);

@@ -27,9 +27,9 @@ const GROUP_SNAPSHOT_TABLES = ['Conversations', 'ConversationMembers', 'GroupExt
     'GroupReadPositions', 'GroupCreationKeys', 'Messages', 'MessageReceipts', 'Attachments', 'AttachmentReservations', 'AuditLogs'];
 const MESSAGING_SNAPSHOT_TABLES = ['ConversationPinVersions','MessagePins','MessagePinOperations','MessageReactionVersions',
     'MessageReactionActors','MessageReactionOperations','EncryptedAttachmentBatches','MessageEditRevisions'];
-const GROUP_E2EE_SNAPSHOT_TABLES = ['GroupDeviceKeys', 'GroupKeyWraps', 'GroupMessageProofs'];
+const GROUP_E2EE_SNAPSHOT_TABLES = ['GroupDeviceKeys', 'GroupKeyWraps', 'GroupMessageProofs','GroupMessageEditRevisions'];
 const CUSTOMIZATION_SNAPSHOT_TABLES = ['ConversationNicknames','ViewerConversationNicknames','SharedConversationNicknames','ConversationNicknameEvents','ConversationNicknameOperations','ConversationThemes','UserProfileAvatars'];
-const P21_TABLES = [...GROUP_SNAPSHOT_TABLES,...MESSAGING_SNAPSHOT_TABLES,'VoiceRooms','VoiceRoomMessages','VoiceRoomAttachments',...CUSTOMIZATION_SNAPSHOT_TABLES,...GROUP_E2EE_SNAPSHOT_TABLES,
+const P21_TABLES = [...GROUP_SNAPSHOT_TABLES,...MESSAGING_SNAPSHOT_TABLES,'VoiceRooms','VoiceRoomMessages','VoiceRoomAttachments','GroupVoiceMediaGrants',...CUSTOMIZATION_SNAPSHOT_TABLES,...GROUP_E2EE_SNAPSHOT_TABLES,
     'AiUsageEvents','AiUsageLeases','AiConsentNonces','AiQuotaClock','AiQuotaInvariantFailures','AiTokenPreflights','PasswordResetTokens'];
 const TABLES_0012 = ['GroupExtensions', 'GroupMembershipIntervals', 'ConversationInvitations', 'GroupReadPositions', 'GroupCreationKeys'];
 // The headers app.js sets on every response (NFR-08), transcribed independently of the helper.

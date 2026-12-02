@@ -151,6 +151,7 @@ export interface RealtimeAuthorizer {
    * cached room grant is never the only authority. Return `false` to withhold delivery.
    */
   canReceive?(actor: RealtimeActor, conversationId: string, groupDeviceKeyId?: string | null): Promise<boolean>;
+  isGroupConversation?(actor: RealtimeActor, conversationId: string): Promise<boolean>;
   /**
    * Optional. Whether the group device bound to a connection is still active for the actor.
    * Consulted on a device revocation so connections bound to the revoked device are closed promptly,
@@ -166,7 +167,7 @@ export interface RealtimeAuthorizer {
   /** Optional. The actor's stored presence preference, so "invisible" is honoured from the first event. */
   presencePreference?(actor: RealtimeActor): Promise<PresencePreference | null>;
   /** Optional. Whether `actor` may currently access community Voice Room `roomId`. */
-  canAccessVoiceRoom?(actor: RealtimeActor, roomId: string): Promise<boolean>;
+  canAccessVoiceRoom?(actor: RealtimeActor, roomId: string, options?: { includeDeleted?: boolean }): Promise<boolean>;
   /** Optional. Filters candidate viewer user IDs that may receive public profile updates for `subjectUserId` (active and unblocked in either direction). */
   filterProfileViewers?(subjectUserId: string, candidateViewerIds: readonly string[]): Promise<readonly string[]>;
 }

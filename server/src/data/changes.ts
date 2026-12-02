@@ -26,23 +26,31 @@ type Change =
   | { readonly kind: 'keys-actor'; readonly revoked?: boolean }
   | { readonly kind: 'message-deleted'; readonly storageId: string }
   | { readonly kind: 'message-edited'; readonly storageId:string }
+  | { readonly kind: 'group-message-edited'; readonly storageId: string }
   | { readonly kind: 'pins'; readonly storageId: string }
   | { readonly kind: 'reactions'; readonly storageId: string }
   | { readonly kind: 'keys-epoch'; readonly conversationId: string }
   | { readonly kind: 'nicknames'; readonly conversationId: string }
+  | { readonly kind: 'group-preferences'; readonly conversationId: string }
   | { readonly kind: 'voice-room-message'; readonly roomId: string }
   | { readonly kind: 'voice-room-message-edited'; readonly roomId: string }
   | { readonly kind: 'voice-room-message-deleted'; readonly roomId: string }
+  | { readonly kind: 'voice-room-catalog' }
   | { readonly kind: 'voice-room-deleted'; readonly roomId: string };
 
 const CONVERSATION_ID = /^[A-Za-z0-9._:@-]{1,1024}$/;
-const VOICE_ROOM_ID = /^(?:lounge|study-room|dev-corner|room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/;
+const VOICE_ROOM_ID = /^(?:lounge|study-room|dev-corner|g?room-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/;
+const VOICE_CATALOG_CREATE = /^\/api\/voice\/rooms\/?$/i;
+const VOICE_CATALOG_RENAME = /^\/api\/voice\/rooms\/groom-[a-f0-9-]{36}\/?$/i;
 const PREFERENCES: ReadonlySet<string> = new Set(['available', 'away', 'busy', 'invisible']);
 
 /** Express matches fixed path segments case-insensitively and ignores one trailing slash; so does this. */
 const ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern: RegExp; readonly statuses: readonly number[]; readonly build: (match: RegExpExecArray) => Change | null }> = [
   {method:'PATCH',pattern:/^\/api\/conversations\/([^/]+)\/preferences\/?$/i,statuses:[200],build:match=>{
     try{const id=decodeURIComponent(match[1]??'');return CONVERSATION_ID.test(id)?{kind:'nicknames',conversationId:id}:null;}catch{return null;}
+  }},
+  {method:'PATCH',pattern:/^\/api\/conversations\/([^/]+)\/group-preferences\/?$/i,statuses:[200],build:match=>{
+    try{const id=decodeURIComponent(match[1]??'');return CONVERSATION_ID.test(id)?{kind:'group-preferences',conversationId:id}:null;}catch{return null;}
   }},
   {method:'PATCH',pattern:/^\/api\/messages\/([^/]+)\/?$/i,statuses:[200],build:match=>{
     try{const id=decodeURIComponent(match[1]??'');return isIdentifier(id)?{kind:'message-edited',storageId:id}:null;}catch{return null;}
@@ -92,8 +100,13 @@ const ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern: RegExp;
     },
   },
   {
-    method: 'DELETE',
+    method: 'PATCH',
     pattern: /^\/api\/groups\/[^/]+\/messages\/([^/]+)\/?$/i,
+    statuses: [200],
+    build: match => isIdentifier(match[1]) ? { kind: 'group-message-edited', storageId: match[1] } : null,
+  },
+  {
+    method: 'DELETE', pattern: /^\/api\/groups\/[^/]+\/messages\/([^/]+)\/?$/i,
     statuses: [200],
     build: (match) => {
       try { const id = decodeURIComponent(match[1] ?? ''); return isIdentifier(id) ? { kind: 'message-deleted', storageId: id } : null; }
@@ -145,8 +158,13 @@ const ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern: RegExp;
     },
   },
   {
-    method: 'DELETE',
-    pattern: /^\/api\/voice\/rooms\/([^/]+)\/?$/i,
+    method: 'POST', pattern: VOICE_CATALOG_CREATE, statuses: [201], build: () => ({ kind: 'voice-room-catalog' }),
+  },
+  {
+    method: 'PATCH', pattern: VOICE_CATALOG_RENAME, statuses: [200], build: () => ({ kind: 'voice-room-catalog' }),
+  },
+  {
+    method: 'DELETE', pattern: /^\/api\/voice\/rooms\/([^/]+)\/?$/i,
     statuses: [204],
     build: (match) => {
       let id: string;
@@ -182,9 +200,11 @@ async function eachLimited<Item>(items: readonly Item[], limit: number, work: (i
 }
 
 type RealtimeEffects = Pick<RealtimeServerHandle, 'revokeSession' | 'refreshAllAccess' | 'notifyKeysChanged' | 'setPresencePreference' | 'notifyMessageDeleted' | 'notifyMessageEdited' | 'notifyPinsChanged' | 'notifyReactionsChanged' | 'notifyConversationUpdated' | 'revalidateGroupDevices'> & {
+  notifyGroupPreferencesUpdated?: RealtimeServerHandle['notifyGroupPreferencesUpdated'];
   notifyVoiceRoomMessage?: RealtimeServerHandle['notifyVoiceRoomMessage'];
   notifyVoiceRoomMessageEdited?: RealtimeServerHandle['notifyVoiceRoomMessageEdited'];
   notifyVoiceRoomMessageDeleted?: RealtimeServerHandle['notifyVoiceRoomMessageDeleted'];
+  notifyVoiceRoomCatalogChanged?: RealtimeServerHandle['notifyVoiceRoomCatalogChanged'];
   notifyVoiceRoomDeleted?: RealtimeServerHandle['notifyVoiceRoomDeleted'];
   notifyUserProfileUpdated?: RealtimeServerHandle['notifyUserProfileUpdated'];
 };
@@ -282,6 +302,14 @@ export function observeDataChanges(
 
   const apply = (change: Change, request: AuthenticatedRequest, responseBody?: Buffer): void => {
     switch (change.kind) {
+      case 'group-preferences': {
+        const actor=actorOf(request),proof=request.csrfProof;
+        if(!actor||proof?.type!=='session'||proof.sessionId!==actor.sessionId||proof.userId!==actor.userId||!responseBody)return;
+        const body=JSON.parse(responseBody.toString('utf8')) as {preferences?:{id?:unknown};changed?:unknown};
+        if(body.preferences?.id===change.conversationId&&body.changed===true)
+          void effects.notifyGroupPreferencesUpdated?.(change.conversationId).catch(()=>warn('realtime.data.group_preferences_notify_failed','error'));
+        return;
+      }
       case 'nicknames': {
         const actor=actorOf(request),proof=request.csrfProof;
         if(!actor||proof?.type!=='session'||proof.sessionId!==actor.sessionId||proof.userId!==actor.userId||!responseBody)return;
@@ -296,6 +324,15 @@ export function observeDataChanges(
         const body=JSON.parse(responseBody.toString('utf8')) as {outcome?:unknown;edit?:Record<string,unknown>},e=body.edit;
         if(!['created','duplicate'].includes(body.outcome as string)||!e||e.storageId!==change.storageId||e.senderId!==actor.userId||!isIdentifier(e.conversationId)||!isIdentifier(e.messageId)||!Number.isInteger(e.revision)||(e.revision as number)<1||typeof e.proofHash!=='string'||!/^[0-9a-f]{64}$/.test(e.proofHash))return;
         void effects.notifyMessageEdited(e.conversationId,e.messageId).catch(()=>warn('realtime.data.edit_notify_failed','error'));return;
+      }
+      case 'group-message-edited': {
+        const actor=actorOf(request), proof=request.csrfProof;
+        if (!actor || proof?.type!=='session' || proof.sessionId!==actor.sessionId || proof.userId!==actor.userId || !responseBody) return;
+        const body=JSON.parse(responseBody.toString('utf8')) as { outcome?: unknown; edit?: Record<string, unknown> };
+        const edit=body.edit;
+        if (body.outcome!=='updated' || !edit || edit.storageId!==change.storageId || !isIdentifier(edit.conversationId) || !isIdentifier(edit.messageId)) return;
+        void effects.notifyMessageEdited(edit.conversationId,edit.messageId).catch(()=>warn('realtime.data.edit_notify_failed','error'));
+        return;
       }
       case 'reactions': {
         const actor=actorOf(request),proof=request.csrfProof;
@@ -379,6 +416,14 @@ export function observeDataChanges(
         void notify?.(change.roomId, msg.id, msg.sequence as number).catch(() => warn('realtime.data.voice_chat_notify_failed', 'error'));
         return;
       }
+      case 'voice-room-catalog': {
+        const actor = actorOf(request), proof = request.csrfProof;
+        if (!actor || proof?.type !== 'session' || proof.sessionId !== actor.sessionId || proof.userId !== actor.userId || !responseBody) return;
+        const { room } = JSON.parse(responseBody.toString('utf8')) as { room?: { id?: unknown } };
+        if (typeof room?.id !== 'string' || !room.id.startsWith('groom-') || !VOICE_ROOM_ID.test(room.id)) return;
+        void effects.notifyVoiceRoomCatalogChanged?.(room.id).catch(() => warn('realtime.data.voice_catalog_notify_failed', 'error'));
+        return;
+      }
       case 'voice-room-deleted': {
         const actor = actorOf(request), proof = request.csrfProof;
         if (!actor || proof?.type !== 'session' || proof.sessionId !== actor.sessionId || proof.userId !== actor.userId) return;
@@ -398,11 +443,14 @@ export function observeDataChanges(
     // A committed mutation still counts if its HTTP connection closes before the
     // caller receives it. Failed mutations and other HTTP traffic produce no hint.
     const observeMessage = (['DELETE','PATCH'].includes(method) && /^\/api\/messages\/[^/?]+\/?(?:\?.*)?$/i.test(url)) ||
+      (method === 'PATCH' && /^\/api\/groups\/[^/?]+\/messages\/[^/?]+\/?$/i.test(url)) ||
       (method === 'POST' && /^\/api\/messages\/[^/?]+\/(?:pin|reaction)\/?(?:\?.*)?$/i.test(url)) ||
       (method === 'POST' && /^\/api\/voice\/rooms\/[^/?]+\/messages\/?$/i.test(url)) ||
+      (method === 'POST' && VOICE_CATALOG_CREATE.test(url.split('?')[0] ?? '')) ||
+      (method === 'PATCH' && VOICE_CATALOG_RENAME.test(url)) ||
       (['PATCH','DELETE'].includes(method) && /^\/api\/voice\/rooms\/[^/?]+\/messages\/[^/?]+\/?$/i.test(url)) ||
       (method === 'PATCH' && /^\/api\/users\/me\/?$/i.test(url)) ||
-      (method === 'PATCH' && /^\/api\/conversations\/[^/?]+\/preferences\/?(?:\?.*)?$/i.test(url)) ||
+      (method === 'PATCH' && /^\/api\/conversations\/[^/?]+\/(?:group-)?preferences\/?(?:\?.*)?$/i.test(url)) ||
       (['POST','DELETE'].includes(method) && /^\/api\/users\/me\/avatar\/?$/i.test(url));
     let chunks: Buffer[] = [], size = 0;
     if (observeMessage) {

@@ -4,7 +4,7 @@ import { EmojiPicker } from './EmojiPicker';
 import { rememberEmoji } from './recentEmojis';
 import { useAnchoredMessagePopover } from '@/hooks/useAnchoredMessagePopover';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import {
   AlertTriangle, ArrowDown, Check, Edit2, Forward, LockKeyhole, MoreHorizontal,
   Pin, Plus, Reply, SmilePlus, Sparkles, Trash2, X,
@@ -36,6 +36,9 @@ export interface MessageListProps {
   transportMode?: TransportMode;
   capabilities?: MessagingCapabilities;
   onRetryMessage(messageId: string): void;
+  onReadingLatest?(): void;
+  renderSenderAvatar?(message: ChatMessage): ReactNode;
+  onDeliveryDetails?(messageId: string): void;
   canRetryMessage?(messageId: string): boolean;
   onReplyMessage?: (message: ChatMessage) => void;
   onEditMessage?: (messageId: string, newContent: string) => Promise<boolean> | boolean | void;
@@ -114,6 +117,9 @@ export function MessageList({
   capabilities = DEMO_MESSAGING_CAPABILITIES,
   verifiedMessageIds,
   emptyState,
+  onReadingLatest,
+  renderSenderAvatar,
+  onDeliveryDetails,
 }: MessageListProps) {
   const timeline = useMemo(() => {
     const calls = [...new Map(callEvents.map(call => [call.id, call])).values()]
@@ -350,12 +356,20 @@ export function MessageList({
     previousPage.current = { first: timeline[0]?.key, last: timeline.at(-1)?.key, height: history?.scrollHeight ?? 0, keys: new Set(timeline.map(entry => entry.key)) };
   }, [timeline]);
 
+  const reportReadingLatest = useCallback(() => {
+    const history = historyRef.current;
+    if (active && onReadingLatest && isNearBottom.current && history?.getClientRects().length &&
+      window.getComputedStyle(history).visibility === 'visible') onReadingLatest();
+  }, [active, onReadingLatest]);
+  useEffect(() => { reportReadingLatest(); }, [reportReadingLatest, timeline]);
+
   const updateViewportPosition = () => {
     closePopovers();
     const history = historyRef.current;
     if (!history) return;
     isNearBottom.current = history.scrollHeight - history.scrollTop - history.clientHeight <= 72;
     if (isNearBottom.current) setNewMessageCount(0);
+    reportReadingLatest();
   };
 
   const jumpToLatest = () => {
@@ -363,6 +377,7 @@ export function MessageList({
     if (history) history.scrollTop = history.scrollHeight;
     isNearBottom.current = true;
     setNewMessageCount(0);
+    reportReadingLatest();
   };
 
   const react = (messageId: string, emoji: string, remember = true) => {
@@ -500,6 +515,7 @@ export function MessageList({
                   className={`message-row ${isOutgoing ? 'message-row-outgoing' : ''} ${grouped ? 'message-row-grouped' : ''}`}
                   key={entry.key}
                   data-message-id={message.id}
+                  data-delivery-status={message.deliveryStatus}
                   data-message-highlighted={highlightedId === message.id && !message.isDeleted ? 'true' : undefined}
                   tabIndex={-1}
                   data-message-enter={active && enteringIds.has(message.id) ? 'true' : undefined}
@@ -508,6 +524,7 @@ export function MessageList({
                   }}
                 >
                   <div className="message-meta">
+                    {!grouped && !isOutgoing && renderSenderAvatar?.(message)}
                     {!grouped && <strong>{isOutgoing ? currentUserName : message.senderName}</strong>}
                     <time dateTime={message.timestamp} title={new Date(message.timestamp).toLocaleString()}>
                       {formatTime(message.timestamp)}
@@ -762,6 +779,8 @@ export function MessageList({
                       {isOutgoing && <span className={`message-delivery message-delivery--${message.deliveryStatus}`}>
                         {deliveryLabel(message.deliveryStatus, transportMode)}
                       </span>}
+                      {isOutgoing && accepted && verifiedMessageIds?.has(message.id) && onDeliveryDetails &&
+                        <button type="button" className="ui-button ui-button--ghost ui-button--sm" onClick={() => onDeliveryDetails(message.id)}>Delivery details</button>}
                     </div>
                   )}
                 </article>

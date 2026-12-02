@@ -76,8 +76,13 @@ export class GeminiInputTokenCounter implements AiInputTokenCounter {
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json', 'x-goog-api-key': this.#apiKey },
           body: JSON.stringify({
-            systemInstruction: { parts: [{ text: prompt.systemInstruction }] },
-            contents: [{ role: 'user', parts: [{ text: prompt.userText }] }],
+            // `models.countTokens` has no top-level systemInstruction field; Google requires the
+            // full request (incl. model and system instruction) inside generateContentRequest.
+            generateContentRequest: {
+              model: `models/${this.#model}`,
+              systemInstruction: { parts: [{ text: prompt.systemInstruction }] },
+              contents: [{ role: 'user', parts: [{ text: prompt.userText }] }],
+            },
           }),
           redirect: 'error',
           signal: controller.signal,

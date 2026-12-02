@@ -1,12 +1,14 @@
 import { ApiError, safeApiMessage, type SessionApi } from '@/api/sessionApi';
 import { exact, identifier, timestamp } from '@/security/e2ee/protocol';
-import type { DirectConversation, StoredMessage } from '@/security/e2ee/model';
+import type { StoredMessage } from '@/security/e2ee/model';
 import { isReactionEmoji } from '../../../shared/reactionEmoji';
 
 export interface ReactionActor { userId: string; emoji: string | null; revision: number; updatedAt: string }
 export interface ReactionRecord { storageId: string; messageId: string; state: 'active' | 'deleted'; version: number; actors: ReactionActor[] }
 export interface ReactionState { records: Record<string, Record<string, ReactionRecord>>; saving: Record<string, boolean>; errors: Record<string, string> }
 interface Intent { emoji: string | null; expectedRevision: number; operationId: string }
+type ReactionScope = { id: string; interactionAllowed: boolean; participants: readonly { id: string }[]; group?: boolean };
+type ReactionTarget = Pick<StoredMessage, 'id' | 'storageId' | 'conversationId' | 'state'> & { encryption: { version: number } | null };
 const version = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const denied = (e: unknown) => e instanceof ApiError && ['unauthorized', 'forbidden', 'not_found'].includes(e.code);
 const message = (e: unknown) => e instanceof ApiError && ['conflict', 'idempotency_conflict'].includes(e.code)
@@ -19,8 +21,8 @@ const message = (e: unknown) => e instanceof ApiError && ['conflict', 'idempoten
 export class AuthenticatedReactions {
   private state: ReactionState = { records: {}, saving: {}, errors: {} };
   private listeners = new Set<() => void>();
-  private allowed = new Map<string, DirectConversation>();
-  private targets = new Map<string, Map<string, StoredMessage>>();
+  private allowed = new Map<string, ReactionScope>();
+  private targets = new Map<string, Map<string, ReactionTarget>>();
   private generations = new Map<string, number>();
   private loads = new Map<string, { dirty: boolean; promise: Promise<void> }>();
   private changes = new Map<string, { storageId: string; emoji: string | null; promise: Promise<void> }>();
@@ -31,7 +33,7 @@ export class AuthenticatedReactions {
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private update(patch: Partial<ReactionState>) { if (this.active) { this.state = { ...this.state, ...patch }; this.listeners.forEach(listener => listener()); } }
-  authorize(conversations: readonly DirectConversation[]) {
+  authorize(conversations: readonly ReactionScope[]) {
     const next = new Map(conversations.filter(c => c.interactionAllowed).map(c => [c.id, c]));
     const removed = [...this.allowed.keys()].filter(id => !next.has(id)); this.allowed = next;
     if (!removed.length) return;
@@ -39,9 +41,10 @@ export class AuthenticatedReactions {
     const retain = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([id]) => next.has(id)));
     this.update({ records: retain(this.state.records), saving: retain(this.state.saving), errors: retain(this.state.errors) });
   }
-  watch(cid: string, rows: readonly StoredMessage[]) {
+  watch(cid: string, rows: readonly ReactionTarget[]) {
     if (!this.active || !this.allowed.has(cid)) return;
-    this.targets.set(cid, new Map(rows.filter(m => m.conversationId === cid && m.state === 'active' && m.encryption?.version === 2).map(m => [m.storageId, m])));
+    const cipherVersion = this.allowed.get(cid)?.group ? 3 : 2;
+    this.targets.set(cid, new Map(rows.filter(m => m.conversationId === cid && m.state === 'active' && m.encryption?.version === cipherVersion).map(m => [m.storageId, m])));
     const records=Object.assign(Object.create(null) as Record<string,ReactionRecord>,this.state.records[cid]);let changed=false;
     for(const m of rows)if(m.conversationId===cid&&m.state==='deleted'&&records[m.id]?.state!=='deleted'&&records[m.id]){
       records[m.id]={...records[m.id]!,state:'deleted',actors:[]};changed=true;
@@ -99,14 +102,15 @@ export class AuthenticatedReactions {
     }).finally(() => { if (this.loads.get(cid) === job) this.loads.delete(cid); });
     this.loads.set(cid, job); return job.promise;
   }
-  set(m: StoredMessage, emoji: string | null): Promise<void> {
+  set(m: ReactionTarget, emoji: string | null): Promise<void> {
     const cid = m.conversationId, key = JSON.stringify([cid, m.storageId]);
-    if (!this.active || !this.allowed.has(cid) || m.state !== 'active' || m.encryption?.version !== 2 || (emoji !== null && !isReactionEmoji(emoji))) return Promise.reject(new Error('This message cannot receive reactions.'));
+    const scope = this.allowed.get(cid);
+    if (!this.active || !scope || m.state !== 'active' || m.encryption?.version !== (scope.group ? 3 : 2) || (emoji !== null && !isReactionEmoji(emoji))) return Promise.reject(new Error('This message cannot receive reactions.'));
     const old = this.changes.get(cid); if (old) return old.storageId === m.storageId && old.emoji === emoji ? old.promise : Promise.reject(new Error('A reaction is still awaiting confirmation.'));
     const generation = this.generations.get(cid) ?? 0;
     this.update({ saving: { ...this.state.saving, [cid]: true }, errors: { ...this.state.errors, [cid]: '' } });
     const run = async () => {
-      const targets=this.targets.get(cid)??new Map<string,StoredMessage>(); targets.set(m.storageId,m); this.targets.set(cid,targets);
+      const targets=this.targets.get(cid)??new Map<string,ReactionTarget>(); targets.set(m.storageId,m); this.targets.set(cid,targets);
       if (!this.state.records[cid]?.[m.id]) await this.refresh(cid);
       if (!this.current(cid, generation)) throw new ApiError('cancelled');
       const record = this.state.records[cid]?.[m.id]; if (!record || record.state !== 'active') throw new Error('This message is no longer available.');

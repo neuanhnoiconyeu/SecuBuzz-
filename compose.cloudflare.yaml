@@ -1,0 +1,57 @@
+# SecuBuzz competition runtime behind a Cloudflare Tunnel (self-hosted, single instance).
+# Runbook: docs/cloudflare-tunnel-deployment.md
+#
+# Prepare the runtime env file first (derives it from the approved docker/submission.env.example):
+#   powershell -File docker/cloudflare-prepare.ps1 -Origin https://<your-hostname>
+# Start the app only (nothing is public):
+#   docker compose -f compose.cloudflare.yaml up -d --wait
+# Make it public (only after the owner approves; needs docker/secrets/cloudflare/tunnel-token):
+#   docker compose -f compose.cloudflare.yaml --profile tunnel up -d cloudflared
+#
+# This file sets no feature gates. Every gate comes from docker/submission.env.example through the
+# generated env file. It never references the development stack's volumes (secubuzz-afterlife-*)
+# or docker/secrets/livekit.
+name: secubuzz-competition
+services:
+  app:
+    image: secubuzz-competition:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt: [no-new-privileges:true]
+    env_file:
+      - path: docker/secrets/cloudflare/app.env
+        required: true
+    ports:
+      # Loopback only. Public traffic arrives through the tunnel, never through a host port.
+      - "127.0.0.1:${SECUBUZZ_LOCAL_PORT:-8080}:8080"
+    volumes:
+      - competition-data:/data
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 6
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2026.11.2
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    # The token is a file secret, not an environment variable, so `docker inspect` does not show it.
+    command: tunnel --no-autoupdate run --token-file /run/secrets/tunnel_token
+    secrets: [tunnel_token]
+    depends_on:
+      app:
+        condition: service_healthy
+secrets:
+  tunnel_token:
+    file: ./docker/secrets/cloudflare/tunnel-token
+volumes:
+  competition-data:
+    # Separate from the development volumes. Override only for disposable tests.
+    name: ${SECUBUZZ_DATA_VOLUME:-secubuzz-competition-data}

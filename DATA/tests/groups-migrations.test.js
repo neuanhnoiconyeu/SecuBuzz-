@@ -250,7 +250,7 @@ test('upgrade from version 7: every group of any origin gets one from_joined ext
     assert.ok(result.applied.includes('0014-voice-rooms.sql'));
     assert.ok(result.applied.includes('0017-group-key-epochs.sql'));
     assert.ok(result.applied.includes('0020-ai-input-tpm.sql'));
-    assert.equal(result.applied.at(-1), '0025-shared-conversation-nicknames.sql');
+    assert.equal(result.applied.at(-1), '0027-group-message-edits.sql');
 
     // DB5-R14.13: one extension row per group conversation of any origin, never for a direct conversation.
     const extensions = db.prepare('SELECT * FROM GroupExtensions ORDER BY conversation_id').all();
@@ -339,7 +339,7 @@ const MIGRATION_FILE = /^\d{4}-[a-z0-9-]+\.sql$/;
 // Both histories keep the overlapping numbered files in the directory.
 function listedMigrations() {
     const manifest = require('../server/database/migration-manifests.json');
-    const names = [...manifest.common, ...manifest.mainHistory, ...manifest.mainForward];
+    const names = [...manifest.common, ...manifest.mainHistory, ...manifest.mainForward, ...manifest.sharedForward];
     return names.map((name, index) => ({
         version: index + 1,
         name,
@@ -1236,6 +1236,7 @@ test('P-27: for generated version-7 databases the upgrade keeps every row and va
                     const names = entry.columns.map(column => column.name);
                     assert.ok(!canonicalColumns.every(name => names.includes(name)), `${entry.table} holds every column of ${canonical}`);
                     const approvedSharedFields = entry.table === 'MessageEditRevisions' && canonical === 'Messages' ? ['iv','sender_id']
+                        : entry.table === 'GroupMessageEditRevisions' && canonical === 'Messages' ? ['iv']
                         : entry.table === 'VoiceRoomMessages' && canonical === 'Messages' ? ['message_seq','sender_id']
                         : (entry.table === 'UserProfileAvatars' || entry.table === 'VoiceRoomAttachments') && canonical === 'Attachments' ? ['byte_size','storage_key'] : [];
                     assert.deepEqual(defining.filter(name => names.includes(name)).sort(), approvedSharedFields,

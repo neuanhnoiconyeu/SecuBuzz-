@@ -1,10 +1,15 @@
-import type { SessionApi } from '@/api/sessionApi';
+import { ApiError, type SessionApi } from '@/api/sessionApi';
 import { E2eeError, type SecurityErrorCode } from '@/security/e2ee/model';
 import type { SecureMessagingSession } from '@/security/e2ee/session';
-import { GroupApi, type GroupStoredMessage } from './groupApi';
+import { GroupApi, type GroupEditRequest, type GroupStoredMessage } from './groupApi';
+import { editDigest, editedContent } from '@/security/e2ee/edits';
+import { decodeAuthenticatedContent } from '@/messaging/authenticatedContent';
+import { GROUP_EDIT_LIMIT } from '../../../shared/groupMessageEdits';
+import { measureMessageStage } from '@/messaging/messageTiming';
 import {
   createGroupEpoch, decryptGroupMessage, encryptGroupMessage, generateGroupDevice, openGroupEpoch,
   openGroupEpochForRecipient, parseGroupEpoch, registrationOf, validateGroupDevice, verifyEpoch,
+  groupEnvelopeHash, signGroupEditProof, verifyGroupEditProof,
   type GroupDeviceIdentity, type GroupDeviceRecord, type GroupKeyEpoch, type GroupKeyMaterial, type GroupKeyState,
   type GroupMessageEnvelope,
 } from './groupCrypto';
@@ -22,6 +27,13 @@ export interface GroupDecryptedRow {
 interface CachedEpoch { epoch: GroupKeyEpoch; key: CryptoKey; nonceKey: CryptoKey }
 
 const epochKey = (conversationId: string, keyId: string) => JSON.stringify([conversationId, keyId]);
+const originalEnvelope = (message: GroupStoredMessage): GroupMessageEnvelope => {
+  if (!message.encryption) throw new E2eeError('missing_key');
+  return { id: message.id, conversationId: message.conversationId, senderId: message.senderId, senderName: message.senderName,
+    timestamp: message.timestamp, type: message.type, encryption: message.encryption };
+};
+const groupEditVersion = (message: GroupStoredMessage) => message.edit?.proofs.length ?? 0;
+const groupEditHead = (message: GroupStoredMessage) => message.edit?.proofs.at(-1)?.envelopeHash ?? groupEnvelopeHash(originalEnvelope(message));
 
 function retryable(error: unknown): boolean {
   return error instanceof E2eeError
@@ -31,6 +43,7 @@ function retryable(error: unknown): boolean {
 
 /** One browser's group messaging state. Keys stay in this browser; the server never receives a group key. */
 export class GroupMessagingSession {
+  private readonly pendingStates = new Map<string, Promise<GroupKeyState>>();
   readonly api: GroupApi;
   private initialization: Promise<GroupDeviceIdentity> | undefined;
   private readonly materials = new Map<string, GroupKeyMaterial>();
@@ -81,12 +94,18 @@ export class GroupMessagingSession {
     return cached;
   }
 
-  async state(groupId: string): Promise<GroupKeyState> {
-    const identity = await this.initialize();
-    const state = await this.api.state(groupId);
-    await this.cacheDevices(state.devices);
-    if (!state.devices.some(device => device.groupDeviceKeyId === identity.groupDeviceKeyId)) throw new E2eeError('device_revoked');
-    return state;
+  state(groupId: string): Promise<GroupKeyState> {
+    const existing = this.pendingStates.get(groupId);
+    if (existing) return existing;
+    const pending = (async () => {
+      const identity = await this.initialize();
+      const state = await this.api.state(groupId);
+      await this.cacheDevices(state.devices);
+      if (!state.devices.some(device => device.groupDeviceKeyId === identity.groupDeviceKeyId)) throw new E2eeError('device_revoked');
+      return state;
+    })().finally(() => { if (this.pendingStates.get(groupId) === pending) this.pendingStates.delete(groupId); });
+    this.pendingStates.set(groupId, pending);
+    return pending;
   }
 
   private async open(epoch: GroupKeyEpoch, state: GroupKeyState, identity: GroupDeviceIdentity): Promise<GroupKeyMaterial> {
@@ -143,18 +162,23 @@ export class GroupMessagingSession {
     return material;
   }
 
-  async hasPending(groupId: string): Promise<boolean> {
-    return (await this.store().get('group-pending', groupId)) !== undefined;
+  pending(groupId: string): Promise<GroupMessageEnvelope | undefined> {
+    return this.store().get<GroupMessageEnvelope>('group-pending', groupId);
   }
+
+  async hasPending(groupId: string): Promise<boolean> { return (await this.pending(groupId)) !== undefined; }
 
   async send(groupId: string, displayName: string, text: string, messageId?: string,
     submit?: GroupSubmit): Promise<GroupStoredMessage | null> {
     const identity = await this.initialize();
     if (await this.store().get('group-pending', groupId)) throw new E2eeError('pending_message');
+    measureMessageStage('prepare-start', messageId);
     const material = await this.prepare(groupId);
+    measureMessageStage('prepare-end', messageId);
     const envelopeId = messageId ?? crypto.randomUUID();
     const envelope = await encryptGroupMessage(material, identity, groupId, displayName, text, envelopeId,
       iv => this.store().reserveNonce(`group:${groupId}:${material.epoch.keyId}`, iv));
+    measureMessageStage('encrypt-end', envelope.id);
     const reserved = await this.store().putIfAbsent('group-pending', groupId, envelope);
     if (reserved.id !== envelope.id) throw new E2eeError('pending_message');
     try {
@@ -222,39 +246,107 @@ export class GroupMessagingSession {
   }
 
   /** Authenticate and decrypt one realtime envelope before any delivery acknowledgement. */
-  async decryptIncoming(envelope: GroupMessageEnvelope): Promise<void> {
+  async decryptIncoming(envelope: GroupMessageEnvelope): Promise<string> {
     const identity = await this.initialize();
     const state = await this.state(envelope.conversationId);
     const material = await this.materialFor(envelope.conversationId, envelope.encryption.keyId, state, identity);
     const sender = await this.deviceFor(envelope.senderId, envelope.encryption.senderGroupDeviceKeyId, state);
-    await decryptGroupMessage(material, envelope, sender, state.participantIds);
+    return decryptGroupMessage(material, envelope, sender, state.participantIds);
   }
 
   async history(groupId: string, cursor?: string): Promise<{ items: GroupDecryptedRow[]; nextCursor: string | null }> {
     const identity = await this.initialize();
-    const state = await this.state(groupId).catch(() => null);
-    const result = await this.api.history(groupId, cursor);
-    const items = await Promise.all(result.items.map(async (message): Promise<GroupDecryptedRow> => {
-      if (message.state === 'deleted') return { message, text: null, error: null };
-      try {
-        if (!message.encryption) throw new E2eeError('missing_key');
-        const material = await this.materialFor(groupId, message.encryption.keyId, state, identity);
-        const sender = await this.deviceFor(message.senderId, message.encryption.senderGroupDeviceKeyId, state);
-        const participants = state?.participantIds ?? [message.senderId, identity.userId];
-        const text = await decryptGroupMessage(material, {
-          id: message.id, conversationId: groupId, senderId: message.senderId, senderName: message.senderName,
-          timestamp: message.timestamp, type: message.type, encryption: message.encryption,
-        }, sender, participants);
-        return { message, text, error: null };
-      } catch (error) {
-        return {
-          message, text: null,
-          error: error instanceof E2eeError ? error.message : 'Unable to decrypt this group message.',
-          ...(error instanceof E2eeError ? { errorCode: error.code } : {}),
-        };
-      }
-    }));
+    measureMessageStage('history-start');
+    const [state, result] = await Promise.all([this.state(groupId).catch(() => null), this.api.history(groupId, cursor)]);
+    measureMessageStage('history-fetch-end');
+    const items = await Promise.all(result.items.map(message => this.decryptRow(message, state, identity)));
+    measureMessageStage('history-decrypt-end');
     return { items, nextCursor: result.nextCursor };
+  }
+
+  async decryptStoredMessage(message: GroupStoredMessage): Promise<GroupDecryptedRow> {
+    const identity = await this.initialize();
+    const state = await this.state(message.conversationId).catch(() => null);
+    return this.decryptRow(message, state, identity);
+  }
+
+  private async decryptRow(message: GroupStoredMessage, state: GroupKeyState | null, identity: GroupDeviceIdentity): Promise<GroupDecryptedRow> {
+    const revisionKey = `group:${message.storageId}`;
+    try {
+      if (message.state === 'deleted') {
+        await this.store().observeRevision(revisionKey, [], true);
+        return { message, text: null, error: null };
+      }
+      const decrypt = async (envelope: GroupMessageEnvelope) => {
+        const material = await this.materialFor(message.conversationId, envelope.encryption.keyId, state, identity);
+        const sender = await this.deviceFor(message.senderId, envelope.encryption.senderGroupDeviceKeyId, state);
+        return decryptGroupMessage(material, envelope, sender, state?.participantIds ?? [message.senderId, identity.userId]);
+      };
+      const original = originalEnvelope(message);
+      const initial = await decrypt(original);
+      const edit = message.edit;
+      if (!edit) {
+        if (await this.store().get('message-revision', revisionKey)) throw new E2eeError('invalid_proof');
+        return { message, text: initial, error: null };
+      }
+      const hashes = [await groupEnvelopeHash(original)];
+      for (const [index, proof] of edit.proofs.entries()) {
+        if (proof.revision !== index + 1 || proof.previousHash !== hashes.at(-1)) throw new E2eeError('invalid_proof');
+        await verifyGroupEditProof(await this.deviceFor(message.senderId, proof.signerId, state), message, proof);
+        hashes.push(proof.envelopeHash);
+      }
+      const latest = edit.proofs.at(-1)!;
+      const envelope = edit.envelope;
+      if (envelope.id !== latest.operationId || envelope.conversationId !== message.conversationId || envelope.senderId !== message.senderId ||
+          envelope.senderName !== message.senderName || envelope.encryption.senderGroupDeviceKeyId !== latest.signerId ||
+          await groupEnvelopeHash(envelope) !== latest.envelopeHash) throw new E2eeError('invalid_proof');
+      const text = await decrypt(envelope);
+      const value = decodeAuthenticatedContent(text);
+      if (!value || editedContent(initial, value.text) !== text || !await this.store().observeRevision(revisionKey, hashes)) throw new E2eeError('invalid_proof');
+      return { message, text, error: null };
+    } catch (error) {
+      return { message, text: null, error: error instanceof E2eeError ? error.message : 'Unable to decrypt this group message.',
+        ...(error instanceof E2eeError ? { errorCode: error.code } : {}) };
+    }
+  }
+
+  async edit(original: GroupStoredMessage, text: string): Promise<void> {
+    const actor = this.api.session.actor.id;
+    if (original.senderId !== actor || original.state !== 'active' || groupEditVersion(original) >= GROUP_EDIT_LIMIT) throw new ApiError('forbidden');
+    const current = await this.decryptStoredMessage(await this.api.message(original.conversationId, original.storageId));
+    if (current.message.senderId !== actor || current.text === null || current.error) throw new E2eeError('invalid_message');
+    const content = editedContent(current.text, text), contentHash = await editDigest(content);
+    const key = `group:${original.storageId}`;
+    type Pending = { contentHash: string; request: GroupEditRequest };
+    let pending = await this.store().get<Pending>('pending-edit', key);
+    if (pending && current.message.edit?.proofs.some(proof => proof.operationId === pending?.request.proof.operationId)) {
+      await this.store().clearPendingEdit(key, pending.request.proof.operationId);
+      if (pending.contentHash === contentHash) return;
+      pending = undefined;
+    }
+    if (!pending) {
+      const previousHash = await groupEditHead(current.message);
+      if (previousHash !== await groupEditHead(original)) throw new ApiError('stale_state');
+      const material = await this.prepare(original.conversationId), identity = await this.initialize();
+      const operationId = crypto.randomUUID();
+      const envelope = await encryptGroupMessage(material, identity, original.conversationId, original.senderName, content, operationId,
+        iv => this.store().reserveNonce(`group:${original.conversationId}:${material.epoch.keyId}`, iv));
+      const proof = await signGroupEditProof(identity, original, { operationId, previousHash, revision: groupEditVersion(current.message) + 1,
+        envelopeHash: await groupEnvelopeHash(envelope), signerId: identity.groupDeviceKeyId });
+      pending = await this.store().putIfAbsent<Pending>('pending-edit', key, { contentHash, request: { proof, envelope } });
+    }
+    if (pending.contentHash !== contentHash) throw new ApiError('conflict');
+    const operation = pending.request.proof.operationId;
+    try { await this.api.edit(original, pending.request); }
+    catch (error) {
+      if (error instanceof ApiError && ['forbidden', 'not_found', 'validation', 'stale_state', 'conflict', 'idempotency_conflict'].includes(error.code)) {
+        await this.store().clearPendingEdit(key, operation);
+      }
+      throw error;
+    }
+    const result = await this.decryptStoredMessage(await this.api.message(original.conversationId, original.storageId));
+    if (result.error || !result.message.edit?.proofs.some(proof => proof.operationId === operation)) throw new E2eeError('invalid_proof');
+    await this.store().clearPendingEdit(key, operation);
   }
 
   async remove(groupId: string, message: GroupStoredMessage): Promise<GroupStoredMessage> {
@@ -272,5 +364,5 @@ export class GroupMessagingSession {
     } catch { return false; }
   }
 
-  dispose(): void { this.initialization = undefined; this.materials.clear(); }
+  dispose(): void { this.initialization = undefined; this.materials.clear(); this.pendingStates.clear(); }
 }

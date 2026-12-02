@@ -118,6 +118,11 @@ export function createDataAuthorizer(application: DataApplication, options: Data
         Boolean(repository.friendship(viewer.userId, id)) && !repository.isBlocked(viewer.userId, id));
     },
 
+    async isGroupConversation(actor: RealtimeActor, conversationId: string): Promise<boolean> {
+      const context = dataContext(actor);
+      return Boolean(activeSession(context) && groupMessages?.isGroupConversation(context, conversationId));
+    },
+
     async canReceive(actor: RealtimeActor, conversationId: string, groupDeviceKeyId: string | null = null): Promise<boolean> {
       const context = dataContext(actor);
       if (!activeSession(context)) return false;
@@ -179,11 +184,11 @@ export function createDataAuthorizer(application: DataApplication, options: Data
       return value as PresencePreference;
     },
 
-    async canAccessVoiceRoom(actor: RealtimeActor, roomId: string): Promise<boolean> {
+    async canAccessVoiceRoom(actor: RealtimeActor, roomId: string, options?: { includeDeleted?: boolean }): Promise<boolean> {
       const context = dataContext(actor);
       if (!activeSession(context) || !voiceRooms) return false;
       try {
-        return Boolean(voiceRooms.authorize(context, roomId));
+        return Boolean(voiceRooms.authorize(context, roomId, options));
       } catch (error) {
         if (isDataDenial(error)) return false;
         throw error;

@@ -77,6 +77,12 @@
     "0024-password-reset.sql": "af6979932adb5b330155d369655fee5f51853d1fad144b8576447841b804d78a",
     "0024-viewer-conversation-nicknames.sql": "b87225e40a97c2f6c79c8805307a0899dddcd7121b6fb5badf5e43067648a218",
     "0025-ai-input-tpm.sql": "0c53c725ddc77f26e434bb4285c5d4569a3ced8b1c6f1c960dc4fcf44684f664",
-    "0025-shared-conversation-nicknames.sql": "54b34b820c594265cf592ca89e8f2af570d6d210fc2995825511dd012b9225da"
-  }
+    "0025-shared-conversation-nicknames.sql": "54b34b820c594265cf592ca89e8f2af570d6d210fc2995825511dd012b9225da",
+    "0026-group-voice-rooms.sql": "20a4fab7b48e355b3e7babeb9b6ed199c9c96921c4a634b18b1d22726c2dbd1b",
+    "0027-group-message-edits.sql": "56d38f9c7d9ff83c8918fa581d11b7690edbb42593398cb04fcf5a8beb454966"
+  },
+  "sharedForward": [
+    "0026-group-voice-rooms.sql",
+    "0027-group-message-edits.sql"
+  ]
 }

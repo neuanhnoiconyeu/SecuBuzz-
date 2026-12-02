@@ -117,10 +117,13 @@ export class E2eeApi {
     if (!conversation.participants.some(p => p.id === recipientId)) throw new E2eeError('invalid_proof');
     return conversation;
   }
-  async state(cid: string, participants: string[]): Promise<KeyState> {
+  async state(cid: string, expectedParticipants?: string[]): Promise<KeyState> {
     const r = exact(await this.session.request(`/api/conversations/${part(cid)}/keys`), ['conversationId', 'participantIds', 'devices', 'currentEpoch', 'epochs', 'cursor']);
-    if (r.conversationId !== cid || !Array.isArray(r.participantIds) || JSON.stringify([...r.participantIds].sort()) !== JSON.stringify([...participants].sort()) ||
+    if (r.conversationId !== cid || !Array.isArray(r.participantIds) || r.participantIds.length !== 2 ||
+      r.participantIds.some(id => typeof id !== 'string') || new Set(r.participantIds).size !== 2 || !r.participantIds.includes(this.session.actor.id) ||
       !Array.isArray(r.devices) || r.devices.length > 20 || !Array.isArray(r.epochs) || r.epochs.length > 20) throw new E2eeError('invalid_proof');
+    const participants = expectedParticipants ?? r.participantIds as string[];
+    if (JSON.stringify([...r.participantIds].sort()) !== JSON.stringify([...participants].sort())) throw new E2eeError('invalid_proof');
     const devices = await Promise.all(r.devices.map(verifyDevice));
     if (devices.some(d => d.status !== 'active' || !participants.includes(d.userId)) || new Set(devices.map(d => d.deviceKeyId)).size !== devices.length) throw new E2eeError('invalid_proof');
     let currentEpoch: KeyState['currentEpoch'] = null;

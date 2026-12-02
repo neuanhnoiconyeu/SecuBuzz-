@@ -4,6 +4,8 @@ export interface VoiceRoom {
   readonly description: string;
   readonly ownerId?: string | null;
   readonly ownerName?: string | null;
+  readonly groupId?: string;
+  readonly canManage?: boolean;
 }
 
 /** Stable catalog until an authorized room API is available. Occupancy is separate. */

@@ -16,11 +16,12 @@ test('0021 adds empty shared nickname, event and retry tables without importing 
  const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'SchemaMigrations'").all().map(row=>row.name);
  const before=Object.fromEntries(tables.map(name=>[name,db.prepare(`SELECT * FROM "${name}"`).all()]));
  const oldLedger=db.prepare('SELECT * FROM SchemaMigrations ORDER BY version').all();
- assert.deepEqual(migrate(db),{version:25,applied:loadPinnedMigrations('fullstack').slice(20).map(m=>m.name)});
- for(const name of tables)assert.deepEqual(db.prepare(`SELECT * FROM "${name}"`).all(),before[name],name);
+ assert.deepEqual(migrate(db),{version:27,applied:loadPinnedMigrations('fullstack').slice(20).map(m=>m.name)});
+ for(const name of tables)assert.deepEqual(db.prepare(`SELECT * FROM "${name}"`).all(),
+    name==='VoiceRooms'?before[name].map(room=>({...room,group_id:null})):before[name],name);
  assert.deepEqual(db.prepare('SELECT * FROM SchemaMigrations WHERE version<=20 ORDER BY version').all(),oldLedger);
  for(const name of ['SharedConversationNicknames','ConversationNicknameEvents','ConversationNicknameOperations'])
   assert.equal(db.prepare(`SELECT count(*) AS n FROM "${name}"`).get().n,0,name);
  assert.equal(db.pragma('integrity_check',{simple:true}),'ok');assert.deepEqual(db.pragma('foreign_key_check'),[]);
- assert.deepEqual(migrate(db),{version:25,applied:[]});
+ assert.deepEqual(migrate(db),{version:27,applied:[]});
 });

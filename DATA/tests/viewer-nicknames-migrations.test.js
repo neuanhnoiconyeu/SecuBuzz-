@@ -8,10 +8,11 @@ test('0020 adds an empty viewer-keyed table and preserves every v19 row, histori
  db.prepare('INSERT INTO ConversationNicknames(conversation_id,target_user_id,nickname,updated_by) VALUES(?,?,?,?)').run('nick-dm','a','unknown owner',null);
  db.prepare('INSERT INTO ConversationNicknames(conversation_id,target_user_id,nickname,updated_by) VALUES(?,?,?,?)').run('nick-dm','b','last writer only','b');
  const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name);const before=Object.fromEntries(tables.map(n=>[n,snap(db,n)]));
- assert.deepEqual(migrate(db),{version:25,applied:loadPinnedMigrations('fullstack').slice(19).map(m=>m.name)});
- for(const table of tables)if(table!=='SchemaMigrations')assert.deepEqual(snap(db,table),before[table],table);
+ assert.deepEqual(migrate(db),{version:27,applied:loadPinnedMigrations('fullstack').slice(19).map(m=>m.name)});
+ for(const table of tables)if(table!=='SchemaMigrations')assert.deepEqual(snap(db,table),
+    table==='VoiceRooms'?before[table].map(row=>JSON.stringify({...JSON.parse(row),group_id:null})).sort():before[table],table);
  assert.deepEqual(db.prepare('SELECT * FROM SchemaMigrations WHERE version<=19 ORDER BY version').all().map(r=>JSON.stringify(r)).sort(),before.SchemaMigrations);
- assert.equal(db.prepare('SELECT count(*) AS n FROM ViewerConversationNicknames').get().n,0);assert.deepEqual(migrate(db),{version:25,applied:[]});
+ assert.equal(db.prepare('SELECT count(*) AS n FROM ViewerConversationNicknames').get().n,0);assert.deepEqual(migrate(db),{version:27,applied:[]});
  assert.equal(db.pragma('integrity_check',{simple:true}),'ok');assert.deepEqual(db.pragma('foreign_key_check'),[]);
  const key=db.pragma('table_info(ViewerConversationNicknames)').filter(r=>r.pk).sort((a,b)=>a.pk-b.pk).map(r=>r.name);assert.deepEqual(key,['conversation_id','viewer_user_id','target_user_id']);
  const insert=db.prepare('INSERT INTO ViewerConversationNicknames(conversation_id,viewer_user_id,target_user_id,nickname) VALUES(?,?,?,?)');insert.run('nick-dm','a','b','A peer');insert.run('nick-dm','b','b','B self');

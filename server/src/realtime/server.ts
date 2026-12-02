@@ -33,6 +33,7 @@ import { CALL_CLIENT_EVENTS, CALL_CLIENT_EVENT_NAMES, callError, type CallClient
 import { isCallSyncBody, parseCallAction, parseInitiateCall } from '../calls/validation.ts';
 import type { DirectCallMediaAuthorization } from '../calls/config.ts';
 import type { RealtimeActor } from './contracts.ts';
+import { isScopedGroupVoiceRoomId } from '../../../shared/livekit.ts';
 import {
   isDisplayName,
   isIdentifier,
@@ -87,6 +88,7 @@ export interface RealtimeServerHandle {
   setPresencePreference(userId: string, preference: PresencePreference): void;
   /** Emits `conversation:updated` to the conversation room. Never changes membership. */
   notifyConversationUpdated(conversationId: string, update?: { readonly displayName?: string }): number;
+  notifyGroupPreferencesUpdated(conversationId: string): Promise<number>;
   /**
    * Re-queries the authorizer for every connected user (a social change such as a block, unfriend or
    * new conversation). Returns the number of users whose access was refreshed. Never grants on failure.
@@ -108,6 +110,7 @@ export interface RealtimeServerHandle {
   notifyVoiceRoomMessageEdited(roomId: string, messageId: string, sequence: number): Promise<number>;
   notifyVoiceRoomMessageDeleted(roomId: string, messageId: string, sequence: number): Promise<number>;
   notifyVoiceRoomDeleted(roomId: string): Promise<number>;
+  notifyVoiceRoomCatalogChanged(roomId: string): Promise<number>;
   notifyVoiceRoomPresence(presence: VoiceRoomPresenceEvent): Promise<number>;
   notifyUserProfileUpdated(profile: UserProfileUpdatedEvent): Promise<number>;
   getStats(): RealtimeStats;
@@ -461,14 +464,35 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
       return;
     }
     if (!connection.user.conversations.has(body.conversationId)) return;
-    if (!config.securityPolicy?.evaluateEvent) {
+    if (!config.securityPolicy?.evaluateEvent && !config.authorizer?.isGroupConversation) {
       typing.handle(connection, body.conversationId, isTyping);
       return;
     }
     // Keep start/stop ordering while an asynchronous policy decides.
     connection.typingChain = connection.typingChain.then(async () => {
       const decision = await gate.evaluate(connection, event, parts.body, { conversationId: body.conversationId });
-      if (decision === 'allow') typing.handle(connection, body.conversationId, isTyping);
+      if (decision !== 'allow' || connection.closed) return;
+      const classify = config.authorizer?.isGroupConversation?.bind(config.authorizer);
+      const scope = classify ? await callAdapter(() => classify(connection.actor, body.conversationId), timing.adapterTimeoutMs) : null;
+      if (scope && !scope.ok) return;
+      if (!scope?.value) {
+        // DATA rechecks cached direct grants too, including a block or revocation
+        // that committed while the event was being processed.
+        if (!classify || await mayReceive(config, connection, body.conversationId)) typing.handle(connection, body.conversationId, isTyping);
+        return;
+      }
+      if (!(await mayReceive(config, connection, body.conversationId))) return;
+      const subscribed = nsp.adapter.rooms.get(conversationRoom(body.conversationId));
+      if (!subscribed) return;
+      const payload = { conversationId: body.conversationId, userId: connection.actor.userId,
+        displayName: connection.actor.displayName, isTyping, timestamp: clock.next(JSON.stringify(['typing', body.conversationId, connection.actor.userId])) };
+      await forEachLimited([...subscribed], 8, async id => {
+        const target = registry.connection(id);
+        if (!target || target.actor.userId === connection.actor.userId ||
+          registry.isBlockedPair(connection.actor.userId, target.actor.userId) ||
+          !(await mayReceive(config, target, body.conversationId)) || connection.closed || closing) return;
+        target.socket.volatile.emit(SERVER_EVENTS.typingUpdate, payload);
+      });
     });
   };
 
@@ -721,6 +745,11 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
       return recipients;
     },
     refreshAllAccess,
+    notifyGroupPreferencesUpdated(conversationId) {
+      if (!isIdentifier(conversationId)) invalidArgument('conversationId');
+      return notifyAuthorizedMetadata(conversationId, SERVER_EVENTS.conversationUpdated,
+        { conversationId, updatedAt: clock.next(JSON.stringify(['conversation', conversationId])) });
+    },
     notifyKeysChanged(conversationId) {
       if (!isIdentifier(conversationId)) invalidArgument('conversationId');
       return notifyKeysChanged(conversationId);
@@ -803,9 +832,27 @@ export function attachRealtimeServer(httpServer: HttpServer | HttpsServer, optio
       let emitted = 0;
       for (const connection of registry.allConnections()) {
         if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= nowMs) continue;
+        if (isScopedGroupVoiceRoomId(roomId)) {
+          const access = await callAdapter(() => config.authorizer!.canAccessVoiceRoom!(connection.actor, roomId, { includeDeleted: true }), config.timing.adapterTimeoutMs);
+          if (!access.ok || access.value !== true || connection.closed || closing || isSessionRevoked(connection.actor.sessionId)) continue;
+        }
         connection.socket.emit(SERVER_EVENTS.voiceRoomDeleted, { roomId });
         emitted += 1;
       }
+      return emitted;
+    },
+    async notifyVoiceRoomCatalogChanged(roomId) {
+      if (!isScopedGroupVoiceRoomId(roomId)) return 0;
+      const check = config.authorizer?.canAccessVoiceRoom?.bind(config.authorizer);
+      if (!check || closing) return 0;
+      let emitted = 0;
+      await forEachLimited([...registry.allConnections()], 8, async connection => {
+        if (connection.closed || isSessionRevoked(connection.actor.sessionId) || connection.expiresAt <= clock.nowMs()) return;
+        const access = await callAdapter(() => check(connection.actor, roomId), config.timing.adapterTimeoutMs);
+        if (!access.ok || access.value !== true || connection.closed || closing || isSessionRevoked(connection.actor.sessionId)) return;
+        connection.socket.emit(SERVER_EVENTS.voiceRoomCatalogChanged, { roomId });
+        emitted++;
+      });
       return emitted;
     },
     async notifyVoiceRoomPresence(presenceSnapshot) {

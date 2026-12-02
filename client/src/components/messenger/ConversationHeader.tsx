@@ -37,6 +37,10 @@ export interface ConversationHeaderProps {
   /** Only the identity group transitions; message history and disclosures remain mounted. */
   transitionKey?: string;
   onBackToConversations?: () => void;
+  backButtonLabel?: string;
+  backButtonRef?: Ref<HTMLButtonElement>;
+  subtitle?: string;
+  actions?: ReactNode;
   onStartCall?(kind: DirectCallKind): void;
   callDisabled?: boolean;
   callTarget?: { conversationId: string; peer: DirectCallPeer };
@@ -70,6 +74,10 @@ export function ConversationHeader({
   headingRef,
   transitionKey,
   onBackToConversations,
+  backButtonLabel = 'Back to conversations',
+  backButtonRef,
+  subtitle,
+  actions,
   onStartCall,
   callDisabled = false,
   callTarget,
@@ -135,13 +143,13 @@ export function ConversationHeader({
     <div className="chat-toolbar">
       <div className="contact-presence" key={transitionKey}>
         {onBackToConversations && (
-          <button type="button" className="mobile-chat-back" onClick={onBackToConversations} aria-label="Back to conversations">
+          <button ref={backButtonRef} type="button" className="mobile-chat-back" onClick={onBackToConversations} aria-label={backButtonLabel}>
             <ChevronLeft size={21} aria-hidden="true" />
           </button>
         )}
         <Avatar name={name} {...(avatarUrl ? { src: avatarUrl } : {})} {...(presence ? { status: presence } : {})} size="md" />
         <div className="contact-copy">
-          <p className={`chat-contact-eyebrow${type === 'direct' ? ' sr-only' : ''}`}>{conversationTypeLabel[type]}</p>
+          <p className={`chat-contact-eyebrow${type === 'direct' ? ' sr-only' : ''}`}>{subtitle ?? conversationTypeLabel[type]}</p>
           <h1 ref={headingRef} tabIndex={-1} title={name} className="chat-title-heading contact-name display-heading display-heading--conversation"><span className="sr-only">Chat with </span>{name}</h1>
           <div className="contact-details">
             {presence && <Badge status={presence} announce={Boolean(securePresentation)} aria-label={securePresentation ? 'Contact presence' : undefined}>{presenceLabel[presence]}</Badge>}
@@ -176,20 +184,8 @@ export function ConversationHeader({
               {customization.error && <p role="alert" className="conversation-settings-error">{customization.error}</p>}
               <div className="conversation-theme-section" role="group" aria-label="Chat theme">
                 <p className="conversation-settings-heading">Chat theme &amp; quick emoji</p>
-                <div className="conversation-theme-grid">
-                  {CONVERSATION_THEMES.map(theme => (
-                    <button key={theme.id} type="button"
-                      className={`conversation-theme-option ${customization.themeId === theme.id ? 'is-selected' : ''}`}
-                      data-theme-choice={theme.id}
-                      aria-pressed={customization.themeId === theme.id}
-                      disabled={!customization.canEdit || Boolean(customization.saving)}
-                      onClick={() => customization.onChangeTheme(theme.id)}>
-                      <span className={`conversation-theme-swatch conversation-theme-swatch--${theme.id}`} aria-hidden="true" />
-                      <span>{theme.label}</span>
-                      <span aria-hidden="true">{theme.quickEmoji}</span>
-                    </button>
-                  ))}
-                </div>
+                <ConversationThemeOptions themeId={customization.themeId} disabled={!customization.canEdit || Boolean(customization.saving)}
+                  onChange={customization.onChangeTheme} />
               </div>
               {settingsOpen && <ConversationNicknameForm
                 key={JSON.stringify([customization.viewerId, customization.conversationId])}
@@ -197,6 +193,7 @@ export function ConversationHeader({
             </div>
           </div>
         )}
+        {actions}
         <div className="conversation-security-details">
           <Button ref={securityTrigger} variant="ghost" className="conversation-security-summary"
             aria-label={securityActionLabel} title={securityActionLabel} aria-haspopup="dialog" data-security-state={securityState}
@@ -240,7 +237,20 @@ export function ConversationHeader({
 
 /** One editing session: server values initialize on open or viewer/conversation switch.
  * Refetches never overwrite drafts; only an acknowledged save advances their baseline. */
-function ConversationNicknameForm({ customization, idPrefix }: { customization: ConversationCustomizationProps; idPrefix: string }) {
+export function ConversationThemeOptions({ themeId, disabled, onChange }: {
+  themeId: ConversationThemeId; disabled: boolean; onChange(id: ConversationThemeId): void;
+}) {
+  return <div className="conversation-theme-grid">
+    {CONVERSATION_THEMES.map(theme => <button key={theme.id} type="button"
+      className={`conversation-theme-option ${themeId === theme.id ? 'is-selected' : ''}`}
+      data-theme-choice={theme.id} aria-pressed={themeId === theme.id} disabled={disabled} onClick={() => onChange(theme.id)}>
+      <span className={`conversation-theme-swatch conversation-theme-swatch--${theme.id}`} aria-hidden="true" />
+      <span>{theme.label}</span><span aria-hidden="true">{theme.quickEmoji}</span>
+    </button>)}
+  </div>;
+}
+
+export function ConversationNicknameForm({ customization, idPrefix, group = false }: { customization: ConversationCustomizationProps; idPrefix: string; group?: boolean }) {
   const [formState, setFormState] = useState(() => {
     const values = Object.fromEntries(customization.participants.map(p => [p.id, p.nickname ?? '']));
     return { drafts: values, saved: values, serverVersion: customization.updatedAt ?? '' };
@@ -283,7 +293,7 @@ function ConversationNicknameForm({ customization, idPrefix }: { customization: 
     if (Object.keys(next).length) void saveNicknames(next, formState.drafts);
   }}>
     <p className="conversation-settings-heading">Nicknames</p>
-    <p className="conversation-security-note">Everyone in this conversation sees these nicknames. Account names and profiles stay unchanged. Changes appear in chat history.</p>
+    <p className="conversation-security-note">Everyone in this conversation sees these nicknames. Account names and profiles stay unchanged.{!group && ' Changes appear in chat history.'}</p>
     {customization.participants.map(participant => (
       <div key={participant.id} className="conversation-nickname-row">
         <label htmlFor={`${idPrefix}-nick-${participant.id}`}>

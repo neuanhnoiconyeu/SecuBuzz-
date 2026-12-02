@@ -83,8 +83,17 @@
 .ai-progress { color: var(--color-text-muted); font-size: .85rem; margin-top: 1rem; }
 .ai-error, .ai-unavailable { padding: .8rem 1rem; margin: 1rem 0; border: 1px solid var(--color-border-strong); border-radius: .65rem; background: var(--color-warning-soft); color: var(--color-warning); font-size: .85rem; overflow-wrap: anywhere; }
 .ai-error p { margin: 0 0 .5rem; }
-.ai-consent { display: flex; align-items: flex-start; gap: .65rem; font-size: .8rem; }
-.ai-consent input { margin-top: .3rem; accent-color: var(--color-brand); }
+.ai-privacy-note { margin: .4rem 0 .2rem; }
+.ai-consent-state { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: .55rem 0 .2rem; padding: .45rem .65rem; border: 1px solid var(--color-border); border-radius: .6rem; background: var(--color-surface-muted); font-size: .76rem; color: var(--color-text-muted); }
+.ai-consent-text { flex: 1 1 12rem; min-width: 0; }
+.ai-consent-state .ui-button { margin-left: auto; }
+.ai-consent-dot { flex-shrink: 0; width: .55rem; height: .55rem; border-radius: 50%; background: var(--color-text-subtle); }
+.ai-consent-dot.is-on { background: var(--color-brand); box-shadow: 0 0 0 3px var(--color-brand-soft); }
+.ai-consent-dialog { width: min(34rem, calc(100vw - 2rem)); }
+.ai-consent-dialog-body p { margin: 0 0 .75rem; font-size: .85rem; line-height: 1.6; color: var(--color-text-muted); }
+.ai-consent-dialog-body p:last-child { margin-bottom: 0; }
+.ai-consent-dialog-body p strong { color: var(--color-text); }
+.ai-consent-dialog-disclosure { padding: .7rem .8rem; border-left: 3px solid var(--color-brand-border); background: var(--color-brand-soft); border-radius: .4rem; font-size: .78rem !important; }
 .ai-draft-review { width: min(42rem, calc(100vw - 2rem)); }
 .ai-draft-review h3 { font-weight: 600; font-size: .9rem; margin-top: 1.25rem; }
 .ai-review-text { padding: .8rem; border: 1px solid var(--color-border); background: var(--color-surface-muted); border-radius: .5rem; max-height: 25dvh; overflow-y: auto; }
@@ -122,6 +131,8 @@
   .ai-message p { font-size: .83rem; padding: .7rem; }
   .ai-output { padding: 1rem; }
   .ai-form-actions > button { flex: 1; }
+  .ai-consent-state { font-size: .72rem; }
+  .ai-consent-state .ui-button { margin-left: 0; }
   .messenger-navigation-tabs { margin-left: 0; gap: 0; }
   .messenger-navigation-item { padding-inline: .5rem; }
 }

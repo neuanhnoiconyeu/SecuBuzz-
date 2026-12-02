@@ -2,6 +2,8 @@ import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from '@hpke
 import { E2eeError, type DeviceIdentity } from '@/security/e2ee/model';
 import { base64, base64url, decode, digest, encode, sign, verifySignature } from '@/security/e2ee/protocol';
 import { groupRealtimeProofStatement } from '../../../shared/groupRealtimeProof';
+import { groupEditStatement, type GroupEditProof } from '../../../shared/groupMessageEdits';
+import { editDigest } from '@/security/e2ee/edits';
 
 // OD-19 group suite: X25519 agreement, Ed25519 signatures, RFC 9180 mode_base
 // DHKEM(X25519, HKDF-SHA256) / HKDF-SHA256 / AES-256-GCM.
@@ -387,4 +389,25 @@ export async function decryptGroupMessage(material: GroupKeyMaterial, input: unk
 
 export function groupEnvelopeFingerprintSafe(envelope: GroupMessageEnvelope): string {
   return groupMessageStatement(envelope);
+}
+
+export function groupEnvelopeHash(envelope: GroupMessageEnvelope): Promise<string> {
+  const e = envelope.encryption;
+  return editDigest(canonical([envelope.id, envelope.conversationId, envelope.senderId, envelope.senderName,
+    envelope.timestamp, envelope.type, e.version, e.algorithm, e.encoding, e.keyId, e.membershipRevision,
+    e.deviceSetDigest, e.senderGroupDeviceKeyId, e.iv, e.ciphertext, e.signature]));
+}
+
+type EditTarget = { conversationId: string; id: string; storageId: string; senderId: string };
+const editStatement = (target: EditTarget, proof: Omit<GroupEditProof, 'signature'>) =>
+  groupEditStatement(target.conversationId, target.id, target.storageId, target.senderId, proof);
+
+export async function signGroupEditProof(identity: GroupDeviceIdentity, target: EditTarget, proof: Omit<GroupEditProof, 'signature'>) {
+  return { ...proof, signature: await edSign(identity.ed25519.privateKey, editStatement(target, proof)) };
+}
+
+export async function verifyGroupEditProof(device: GroupDeviceRecord, target: EditTarget, proof: GroupEditProof) {
+  if (device.groupDeviceKeyId !== proof.signerId || device.userId !== target.senderId) throw new E2eeError('invalid_proof');
+  await verifyDevice(device);
+  await edVerify(device.signingPublicKey, editStatement(target, proof), proof.signature);
 }

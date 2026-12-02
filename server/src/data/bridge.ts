@@ -13,6 +13,7 @@ import type { VoicePresenceAvatar } from '../../../shared/livekit.ts';
 import {extractSessionCookie} from '../realtime/cookies.ts';
 import type {DirectCallOptions} from '../calls/config.ts';
 import { catalogRoomName } from '../livekit/config.ts';
+import { groupVoiceRoomId, isScopedGroupVoiceRoomId, parseGroupVoiceRoomId } from '../../../shared/livekit.ts';
 
 /** Session revalidation and grant refresh period. Also the worst-case staleness of typing and presence grants. */
 export const DATA_REVALIDATION_INTERVAL_MS = 15_000;
@@ -31,6 +32,7 @@ export interface DataRealtimeOptions {
   readonly observeChanges?: boolean;
   /** Independent community Voice Room activation; direct calls do not imply it. */
   readonly voiceRoomsEnabled?: boolean;
+  readonly legacyVoiceRoomsEnabled?: boolean;
 }
 
 export interface DataRealtime {
@@ -74,6 +76,7 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
   // Direct calls and community voice rooms are independent features. Enabling LiveKit for
   // direct calls must not expose the community catalog token/room path.
   const communityRoomsEnabled = options.voiceRoomsEnabled === true;
+  const legacyVoiceRoomsEnabled = options.legacyVoiceRoomsEnabled !== false;
   if(livekit.directCallsReady&&!data.setDirectCallTokenHandler)throw new DataBridgeError('DATA does not expose the authenticated direct-call token integration.');
   if (options.observeChanges !== undefined && typeof options.observeChanges !== 'boolean') {
     throw new DataBridgeError('observeChanges must be a boolean.');
@@ -99,17 +102,52 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
   });
 
   const communityMedia = communityRoomsEnabled && livekit.directCallsReady && data.voiceRooms ? livekit.createRoomService() : null;
+  const groupMediaGrants = new Map<string, Map<string, {
+    actor: { userId: string; sessionId: string }; groupId: string; roomId: string; retainUntil: number;
+  }>>();
+  const groupMediaAllowed = (actor: { userId: string; sessionId: string }, groupId: string) => {
+    try {
+      return data.auth.checkSession(actor).status === 'active' &&
+        Boolean(data.groupMessages?.realtimeConversationIds(actor).includes(groupId));
+    } catch { return false; }
+  };
   const tokenHandler=createLiveKitHttpHandler({config:livekit,allowedOrigins:config.origins,sessionCookieName:config.sessionCookie,
     ...(communityRoomsEnabled && data.voiceRooms ? {authorizeCatalogRoom:async(actor,id)=>{
-      try{return Boolean(data.voiceRooms!.authorize({userId:actor.userId,sessionId:actor.sessionId},id));}catch{return false;}
+      try{
+        // Group-scoped rooms authorize on active group membership, not the community catalog.
+        // They fail closed when group messaging is unavailable on this DATA.
+        const groupId = parseGroupVoiceRoomId(id);
+        if (groupId) return legacyVoiceRoomsEnabled && groupMediaAllowed(actor, groupId);
+        return Boolean(data.voiceRooms!.authorize({userId:actor.userId,sessionId:actor.sessionId},id));
+      }catch{return false;}
     }} : {}),
     ...(communityRoomsEnabled && communityMedia ? {prepareCatalogRoom:async(actor,id)=>{
       await communityMedia.createRoom({name:catalogRoomName(id),maxParticipants:32,emptyTimeout:300,departureTimeout:30});
+      const groupId = parseGroupVoiceRoomId(id);
+      if (groupId) {
+        // Membership may have changed while the room was being created; re-authorize.
+        return legacyVoiceRoomsEnabled && groupMediaAllowed(actor, groupId);
+      }
       try { if (data.voiceRooms?.authorize({userId:actor.userId,sessionId:actor.sessionId},id)) return true; } catch { /* Session/catalog changed during room creation. */ }
       // A deleted room may have been created after its first cleanup. Never issue a token.
       if (data.voiceRooms?.deleted().some(room=>room.id===id)) await communityMedia.deleteRoom(catalogRoomName(id));
       return false;
     }} : {}),
+    onCatalogTokenIssued: (actor, details) => {
+      if (isScopedGroupVoiceRoomId(details.roomId)) {
+        if (!data.voiceRooms?.recordMediaGrant) throw new Error('Group room grants unavailable');
+        data.voiceRooms.recordMediaGrant(actor, details.roomId, details.participantIdentity, Date.parse(details.expiresAt) + 45000);
+        return;
+      }
+      const groupId = parseGroupVoiceRoomId(details.roomId);
+      if (!groupId || !communityMedia) return;
+      const grants = groupMediaGrants.get(details.roomName) ?? new Map();
+      grants.set(details.participantIdentity, {
+        actor: { userId: actor.userId, sessionId: actor.sessionId }, groupId, roomId: details.roomId,
+        retainUntil: Date.parse(details.expiresAt) + 5000,
+      });
+      groupMediaGrants.set(details.roomName, grants);
+    },
     catalogParticipantMetadata: async (actor) => {
       try {
         const { profile } = data.social.ownProfile({ userId: actor.userId, sessionId: actor.sessionId });
@@ -164,22 +202,36 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
     roomService: communityMedia,
     listRoomIds: (actor) => {
       if (!data.voiceRooms) return [];
+      let ids: readonly string[];
       if (actor && typeof data.voiceRooms.list === 'function') {
         try {
-          return data.voiceRooms.list({ userId: actor.userId, sessionId: actor.sessionId }).items.map((item) => item.id);
+          ids = data.voiceRooms.list({ userId: actor.userId, sessionId: actor.sessionId }).items.map((item) => item.id);
         } catch {
-          return [];
+          ids = [];
         }
-      }
-      if (typeof data.voiceRooms.ids === 'function') {
+      } else if (typeof data.voiceRooms.ids === 'function') {
         try {
-          return data.voiceRooms.ids();
+          ids = data.voiceRooms.ids();
         } catch {
-          return [];
+          ids = [];
         }
+      } else {
+        const deleted = new Set(data.voiceRooms.deleted().map((item) => item.id));
+        ids = ['lounge', 'study-room', 'dev-corner'].filter((id) => !deleted.has(id));
       }
-      const deleted = new Set(data.voiceRooms.deleted().map((item) => item.id));
-      return ['lounge', 'study-room', 'dev-corner'].filter((id) => !deleted.has(id));
+      // Group-scoped rooms are per-viewer only: the actor-less broadcast list stays community-only.
+      if (actor && legacyVoiceRoomsEnabled && data.groupMessages) {
+        try {
+          const groupRooms = data.groupMessages.realtimeConversationIds({ userId: actor.userId, sessionId: actor.sessionId })
+            .map(groupVoiceRoomId);
+          ids = [...ids, ...groupRooms];
+        } catch { /* Group rooms fail closed. */ }
+      }
+      if (actor && data.voiceRooms.groupIds) {
+        try { ids = [...ids, ...data.voiceRooms.groupIds(actor)]; }
+        catch { /* Membership or session is no longer available. */ }
+      }
+      return ids;
     },
     resolveUserIdentity: resolvePresenceUser,
     isBlocked: (viewerUserId, otherUserId) => {
@@ -261,6 +313,66 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
       }
     } } finally { reaping = false; }
   };
+  // LiveKit validates admission JWTs itself. Recheck running group participants
+  // against DATA, including participants that retry with a still-valid token.
+  let checkingGroupMedia = false;
+  const checkGroupMedia = async () => {
+    if (checkingGroupMedia || stopped || !roomService || typeof roomService.removeParticipant !== 'function') return;
+    checkingGroupMedia = true;
+    try {
+      const rooms = new Map(groupMediaGrants);
+      const durableRooms = new Set<string>();
+      for (const grant of data.voiceRooms?.mediaGrants?.() ?? []) {
+        const name = catalogRoomName(grant.roomId);
+        const grants = rooms.get(name) ?? new Map();
+        durableRooms.add(name);
+        grants.set(grant.identity, { actor: { userId: grant.userId, sessionId: grant.sessionId },
+          groupId: grant.groupId, roomId: grant.roomId, retainUntil: grant.retainUntil });
+        rooms.set(name, grants);
+      }
+      await Promise.all([...rooms].map(async ([name, grants]) => {
+        let participants: Awaited<ReturnType<typeof roomService.listParticipants>>;
+        try { participants = await roomService.listParticipants(name); }
+        catch (failure) {
+          if ((failure as { code?: string })?.code !== 'not_found') return;
+          participants = [];
+        }
+        if (stopped) return;
+        const now = Date.now();
+        const present = new Set(participants.map(participant => participant.identity));
+        await Promise.all(participants.map(async participant => {
+          const grant = grants.get(participant.identity);
+          let allowed = false;
+          if (grant) {
+            try {
+              allowed = isScopedGroupVoiceRoomId(grant.roomId)
+                ? data.voiceRooms?.authorize(grant.actor, grant.roomId)?.groupId === grant.groupId
+                : groupMediaAllowed(grant.actor, grant.groupId);
+            } catch { /* Session or membership was revoked. */ }
+          }
+          if (grant && allowed) {
+            if (durableRooms.has(name)) {
+              if (grant.retainUntil < now + 15_000) {
+                try { data.voiceRooms?.recordMediaGrant?.(grant.actor, grant.roomId, participant.identity, now + 45_000); }
+                catch { /* Recheck authorization and retry on the next sweep. */ }
+              }
+            } else grant.retainUntil = Math.max(grant.retainUntil, now + 45_000);
+            return;
+          }
+          try { await roomService.removeParticipant(name, participant.identity); }
+          catch { /* Retry eviction on the next sweep. */ }
+        }));
+        for (const [identity, grant] of grants) {
+          if (!present.has(identity) && grant.retainUntil <= now) {
+            if (durableRooms.has(name)) data.voiceRooms?.removeMediaGrant?.(grant.roomId, identity, now);
+            else grants.delete(identity);
+          }
+        }
+        if (grants.size === 0) groupMediaGrants.delete(name);
+      }));
+    } catch { /* Recovery is retried on the next sweep. */ }
+    finally { checkingGroupMedia = false; }
+  };
   const presenceCanPoll = Boolean(
     communityMedia &&
     typeof communityMedia.listRooms === 'function' &&
@@ -268,7 +380,7 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
   );
   const presenceInterval = presenceCanPoll ? setInterval(() => { void syncPresence(); }, 2500) : null;
   presenceInterval?.unref();
-  const roomSweep = roomService ? setInterval(() => { void reap(); }, 2000) : null;
+  const roomSweep = roomService ? setInterval(() => { void reap(); void checkGroupMedia(); }, 2000) : null;
   roomSweep?.unref(); void reap();
 
   const observer = options.observeChanges === false
@@ -289,6 +401,7 @@ export function attachRealtimeToData(httpServer: HttpServer | HttpsServer, appli
         presenceTimers.clear();
         if (presenceInterval) clearInterval(presenceInterval);
         if (roomSweep) clearInterval(roomSweep);
+        groupMediaGrants.clear();
         data.voiceRooms?.setCleanup(null);
         data.setDirectCallTokenHandler?.(null);
         data.setVoicePresenceHandler?.(null);

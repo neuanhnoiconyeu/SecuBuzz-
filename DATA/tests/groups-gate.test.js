@@ -923,6 +923,7 @@ test('P-25: generated disabled-route requests and a disable/restart cycle preser
         }],
         G20:['GET','/api/groups/gated-group/messages/synthetic-message'],
         G21:['DELETE','/api/groups/gated-group/messages/synthetic-message'],
+        G30:['PATCH','/api/groups/gated-group/messages/synthetic-message',{envelope:{},proof:{}}],
         G22:['GET','/api/groups/gated-group/read-position'],
         G23:['PUT','/api/groups/gated-group/read-position',{position:1}],
         G24:['POST','/api/groups/gated-group/messages/synthetic-message/receipts',{status:'read'}],

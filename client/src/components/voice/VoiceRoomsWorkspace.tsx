@@ -63,7 +63,7 @@ function VoiceRoomsWorkspaceView({ user, onClose, onLogout, isLoggingOut, logout
     finally { await catalog.refresh(); operation.current = false; if (mounted.current) setSaving(false); }
   };
   return <main className="app-shell" data-afterlife><AfterlifeScene variant="app" /><div className="messenger-app voice-workspace">
-    <div className="messenger-window-chrome"><div className="al3-window-chrome-copy"><strong>SECUBUZZ</strong><span>/ AFTERLIFE V3</span></div><span className="al3-window-chrome-status">Voice rooms</span></div><Ornament variant="ribbon" className="al3-window-ornament" />
+    <div className="messenger-window-chrome"><div className="al3-window-chrome-copy"><strong>SECUBUZZ</strong><span>/ AMBIENT</span></div><span className="al3-window-chrome-status">Voice rooms</span></div><Ornament variant="ribbon" className="al3-window-ornament" />
     <nav className="messenger-navigation voice-workspace-nav" aria-label="Voice room navigation">
       <span className="al3-rail-brand" aria-hidden="true" />
       <span className="voice-workspace-user" title={user.displayName}>

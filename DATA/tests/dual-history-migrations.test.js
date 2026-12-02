@@ -28,7 +28,7 @@ const ledger = db => db.prepare('SELECT version,name,checksum,applied_at FROM Sc
 const objects = db => db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'SchemaMigrations' ORDER BY type,name").all();
 const rows = (db, table) => db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all();
 
-test('main v20 and fullstack v21 upgrade to equivalent v25 schemas without changing historical ledger or protected data', t => {
+test('main v20 and fullstack v21 upgrade to equivalent v27 schemas without changing historical ledger or protected data', t => {
     const main = historicalDatabase('main', 20);
     const fullstack = historicalDatabase('fullstack', 21);
     t.after(() => { main.close(); fullstack.close(); });
@@ -72,8 +72,8 @@ test('main v20 and fullstack v21 upgrade to equivalent v25 schemas without chang
         epochs: rows(db, 'ConversationKeyEpochs')
     }]));
 
-    assert.deepEqual(migrate(main).applied.map(name => name.slice(0, 4)), ['0021','0022','0023','0024','0025']);
-    assert.deepEqual(migrate(fullstack).applied.map(name => name.slice(0, 4)), ['0022','0023','0024','0025']);
+    assert.deepEqual(migrate(main).applied.map(name => name.slice(0, 4)), ['0021','0022','0023','0024','0025','0026','0027']);
+    assert.deepEqual(migrate(fullstack).applied.map(name => name.slice(0, 4)), ['0022','0023','0024','0025','0026','0027']);
     for (const db of [main, fullstack]) {
         const prior = before.get(db);
         assert.deepEqual(ledger(db).slice(0, prior.ledger.length), prior.ledger);
@@ -84,8 +84,8 @@ test('main v20 and fullstack v21 upgrade to equivalent v25 schemas without chang
         assert.deepEqual(fs.readFileSync(privateFile), privateBytes);
         assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
         assert.deepEqual(db.pragma('foreign_key_check'), []);
-        assert.deepEqual(migrate(db), { version: 25, applied: [] });
-        assert.equal(ledger(db).length, 25);
+        assert.deepEqual(migrate(db), { version: 27, applied: [] });
+        assert.equal(ledger(db).length, 27);
     }
     assert.deepEqual(objects(main), objects(fullstack));
 });
@@ -95,7 +95,7 @@ test('fresh installation selects the main-first pinned history deterministically
     t.after(() => db.close());
     db.pragma('foreign_keys = ON');
     assert.deepEqual(migrate(db).applied, loadPinnedMigrations('main').map(entry => entry.name));
-    assert.deepEqual(migrate(db), { version: 25, applied: [] });
+    assert.deepEqual(migrate(db), { version: 27, applied: [] });
 });
 
 test('unknown and hybrid ledgers fail closed before schema or ledger changes', t => {
@@ -141,12 +141,12 @@ test('isolated backup copies recover both historical lineages without ledger or 
         const previous = ledger(db);
         const backupPath = path.join(directory, `${lineage}.sqlite`);
         await db.backup(backupPath);
-        assert.equal(migrate(db).version, 25);
+        assert.equal(migrate(db).version, 27);
         const restored = new Database(backupPath);
         connections.push(restored);
         restored.pragma('foreign_keys = ON');
         assert.deepEqual(ledger(restored), previous);
-        assert.equal(migrate(restored).version, 25);
+        assert.equal(migrate(restored).version, 27);
         assert.deepEqual(ledger(restored).slice(0, previous.length), previous);
         assert.deepEqual(rows(restored, 'Users'), rows(db, 'Users'));
         assert.deepEqual(objects(restored), objects(db));

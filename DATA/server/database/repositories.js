@@ -281,6 +281,7 @@ function createRepositories(db) {
                 return repositories.attachments.get(id);
             },
             get: id => get('SELECT * FROM Attachments WHERE attachment_id=?',id),
+            hasEncryptedForMessage: id => Boolean(get('SELECT 1 FROM Attachments WHERE message_id=? AND e2ee_version=1',id)),
             setStatus: (id,status) => run('UPDATE Attachments SET status=?,updated_at=? WHERE attachment_id=?',status,now(),id)
         },
         audit: {

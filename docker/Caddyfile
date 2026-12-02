@@ -21,6 +21,8 @@
 		}
 	}
 	handle /socket.io* {
+		# Match the Next.js proxy: the browser omits the slash and Engine.IO expects it.
+		rewrite /socket.io /socket.io/
 		reverse_proxy 127.0.0.1:5000 {
 			header_up X-Forwarded-Proto https
 		}

@@ -186,6 +186,7 @@ test('the route table is frozen, and holds only the routes that are mounted', ()
         { id: 'G19', method: 'POST', path: '/:id/messages', gated: true },
         { id: 'G20', method: 'GET', path: '/:id/messages/:messageId', gated: true },
         { id: 'G21', method: 'DELETE', path: '/:id/messages/:messageId', gated: true },
+        { id: 'G30', method: 'PATCH', path: '/:id/messages/:messageId', gated: true },
         { id: 'G22', method: 'GET', path: '/:id/read-position', gated: true },
         { id: 'G23', method: 'PUT', path: '/:id/read-position', gated: true },
         { id: 'G24', method: 'POST', path: '/:id/messages/:messageId/receipts', gated: true },
@@ -213,7 +214,7 @@ test('the route table is frozen, and holds only the routes that are mounted', ()
     const router = createGroupRouter({ groups: fakeGroups(), groupMessages:fakeGroupMessages(), features: OFF_SHAPE }, { requireAuth() {}, requireCsrf() {} });
     const mounted = router.stack.filter(layer => layer.route).map(layer => `${Object.keys(layer.route.methods).map(method => method.toUpperCase()).sort().join('+')} ${layer.route.path}`);
     assert.deepEqual(mounted, ['GET /feature-status', 'GET /invitations', 'POST /invitations/:invitationId/accept', 'POST /invitations/:invitationId/decline',
-        'GET /:id/messages', 'POST /:id/messages', 'GET /:id/messages/:messageId', 'DELETE /:id/messages/:messageId',
+        'GET /:id/messages', 'POST /:id/messages', 'GET /:id/messages/:messageId', 'DELETE /:id/messages/:messageId', 'PATCH /:id/messages/:messageId',
         'GET /:id/read-position', 'PUT /:id/read-position', 'POST /:id/messages/:messageId/receipts', 'GET /:id/messages/:messageId/receipts',
         'GET /:id/keys', 'POST /:id/keys/epochs', 'GET /:id/keys/epochs/:keyId',
         'POST /', 'GET /', 'POST /:id/members', 'DELETE /:id/members/:userId', 'POST /:id/leave', 'PATCH /:id/members/:userId', 'POST /:id/transfer', 'POST /:id/archive',
