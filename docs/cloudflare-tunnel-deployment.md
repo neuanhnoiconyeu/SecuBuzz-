@@ -1,5 +1,7 @@
 # SecuBuzz competition deployment on Cloudflare Tunnel
 
+For the temporary, email-restricted competition demo, use the [Protected Quick Tunnel runbook](cloudflare-quick-deployment.md).
+
 The release checkpoint prepares the hosted core build and its conditional media configuration. External changes require the project owner's approval and an eligible operator. Hosted Group Messaging and remote AI stay off. See the [feature activation matrix](competition-feature-activation-matrix.md) and [release inventory](release-inventory.md).
 
 ## Network and data

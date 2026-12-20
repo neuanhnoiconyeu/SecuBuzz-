@@ -1,5 +1,5 @@
 # SecuBuzz competition deployment (fast-track)
-> **Deployment target changed (REL-02).** The owner selected a self-hosted Cloudflare Tunnel. Use [cloudflare-tunnel-deployment.md](cloudflare-tunnel-deployment.md) for setup, backups and operations. Railway sections 1, 3 (Edge Rules) and the Railway variables are superseded. Application variables, feature gates, the access model, provider notes and the validation list below still apply.
+> **Current deployment target.** Use the [Railway and LiveKit runbook](railway-livekit-deployment.md) for the approved sequence and sanitized source upload. The [Cloudflare Tunnel runbook](cloudflare-tunnel-deployment.md) remains available for that fallback.
 
 Status: deployment preparation only. No public deployment, paid resource, or provider activation is performed by this document.
 

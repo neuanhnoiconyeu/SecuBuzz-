@@ -14,6 +14,8 @@ function loadAuthConfig(env = process.env) {
     const production = environment === 'production';
     const allowHttpLocal = env.AUTH_ALLOW_HTTP_LOCAL === 'true';
     if (production && allowHttpLocal) throw new Error('Local HTTP authentication is forbidden in production.');
+    const registration = env.AUTH_REGISTRATION_ENABLED ?? 'true';
+    if (!['true','false'].includes(registration)) throw new Error('AUTH_REGISTRATION_ENABLED must be true or false.');
     const origins = (env.AUTH_ALLOWED_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean);
     if (!origins.length) throw new Error('AUTH_ALLOWED_ORIGINS must contain explicit application origins.');
     for (const origin of origins) {
@@ -32,7 +34,8 @@ function loadAuthConfig(env = process.env) {
         return value;
     }
     return Object.freeze({
-        production,allowHttpLocal,origins:Object.freeze(origins),trustedProxyIps:Object.freeze(trustedProxyIps.map(normalizeIp)),
+        production,allowHttpLocal,registrationEnabled:registration==='true',
+        origins:Object.freeze(origins),trustedProxyIps:Object.freeze(trustedProxyIps.map(normalizeIp)),
         sessionCookie:allowHttpLocal ? 'secubuzz_session' : '__Host-secubuzz_session',
         preCookie:allowHttpLocal ? 'secubuzz_preauth' : '__Host-secubuzz_preauth',
         sessionTtlMs:duration('AUTH_SESSION_TTL_SECONDS',28800,300,604800)*1000,

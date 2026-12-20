@@ -10,6 +10,17 @@ export ATTACHMENT_STORAGE_DIR="${ATTACHMENT_STORAGE_DIR:-/data/attachments}"
 # The only loopback peer is this container's Caddy, which overwrites X-Forwarded-Proto.
 export AUTH_TRUST_PROXY_IPS="${AUTH_TRUST_PROXY_IPS:-127.0.0.1}"
 
+if [[ -n ${RAILWAY_PROJECT_ID:-} ]]; then
+  if [[ ${RAILWAY_VOLUME_MOUNT_PATH:-} != /data ]] || ! mountpoint -q /data; then
+    printf 'Attach the Railway persistent volume at /data before starting SecuBuzz.\n' >&2
+    exit 1
+  fi
+  if [[ $DB_PATH != /data/sqlite/database.sqlite || $ATTACHMENT_STORAGE_DIR != /data/attachments ]]; then
+    printf 'SecuBuzz SQLite and attachments must use their /data paths on Railway.\n' >&2
+    exit 1
+  fi
+fi
+
 mkdir -p /data/sqlite /data/attachments
 chown node:node /data /data/sqlite /data/attachments
 

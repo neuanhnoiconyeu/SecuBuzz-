@@ -1,5 +1,7 @@
 # SecuBuzz cloud deployment (Railway, single instance)
 
+The current competition deployment uses the [Railway and LiveKit runbook](railway-livekit-deployment.md) and a sanitized source archive.
+
 This guide prepares a functional submission deployment from `main` (or the submission
 branch) without changing the stack: Node 24, Next.js, Socket.IO, SQLite and DATA.
 No Python service exists in this repository; AI is an optional unmounted Node module.

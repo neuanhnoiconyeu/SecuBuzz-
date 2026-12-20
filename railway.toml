@@ -1,6 +1,6 @@
 # Railway configuration for the SecuBuzz competition deployment.
-# Config-as-code is supported for legacy services; the dashboard may override these values.
-# Always run exactly one replica: SQLite and in-process realtime are single-writer.
+# Existing legacy services may read this file. Set these values in the Dashboard for new services.
+# Use one replica in one region and disable Serverless for the judging deployment.
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"

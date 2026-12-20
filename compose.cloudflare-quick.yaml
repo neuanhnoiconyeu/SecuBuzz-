@@ -1,0 +1,34 @@
+# Overlay for the existing competition project. Start the connector with docker/cloudflare-quick.ps1.
+services:
+  app:
+    env_file:
+      - path: docker/secrets/cloudflare/quick-app.env
+        required: true
+    environment:
+      AUTH_ALLOW_HTTP_LOCAL: "false"
+      AUTH_REGISTRATION_ENABLED: "false"
+      GROUP_MESSAGING_ENABLED: "false"
+      AI_REMOTE_ENABLED: "false"
+    volumes:
+      # The current production image contains compiled frontend assets. DATA loads these files at runtime.
+      # Mount only the application registration gate so the existing image can be reused.
+      - type: bind
+        source: ./DATA/server/auth/config.js
+        target: /workspace/DATA/server/auth/config.js
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./DATA/server/routes/auth.js
+        target: /workspace/DATA/server/routes/auth.js
+        read_only: true
+        bind:
+          create_host_path: false
+  quick-tunnel:
+    profiles: [quick]
+    image: cloudflare/cloudflared:2026.11.2
+    restart: "no"
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    # Plain Compose startup is inert. The launcher supplies the validated exact-email flags.
+    command: [tunnel, --help]

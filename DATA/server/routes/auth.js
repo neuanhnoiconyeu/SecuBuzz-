@@ -1,4 +1,5 @@
 const express=require('express');
+const { sendError }=require('../auth/errors');
 const { setCookie,clearCookie }=require('../auth/security');
 function createAuthRouter(service,middleware) {
     const router=express.Router();
@@ -21,7 +22,9 @@ function createAuthRouter(service,middleware) {
         }
         res.json({csrfToken:result.csrfToken,expiresAt:new Date(result.expiresAt).toISOString()});
     });
-    router.post('/register',rate('register'),middleware.requireCsrf,json,async(req,res)=>{
+    const requireOpenRegistration=(req,res,next)=>config.registrationEnabled===false
+        ? sendError(res,'REGISTRATION_CLOSED',403) : next();
+    router.post('/register',requireOpenRegistration,rate('register'),middleware.requireCsrf,json,async(req,res)=>{
         const result=await service.register(req.body,req.csrfProof);
         clearCookie(res,config.preCookie,config);
         res.status(201).json(result);

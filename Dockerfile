@@ -61,6 +61,7 @@ COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY --from=build /workspace /workspace
 COPY docker/Caddyfile /etc/caddy/Caddyfile
 COPY docker/production-entrypoint.sh /usr/local/bin/production-entrypoint
+COPY docker/competition-provision.cjs docker/competition-backup.cjs /workspace/docker/
 RUN chmod +x /usr/local/bin/production-entrypoint \
     && mkdir -p /data/sqlite /data/attachments \
     && chown node:node /data /data/sqlite /data/attachments

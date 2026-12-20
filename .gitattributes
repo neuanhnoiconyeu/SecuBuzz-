@@ -1,4 +1,5 @@
 docker/production-entrypoint.sh text eol=lf
+docker/cloud-prepare.sh text eol=lf
 
 # These shipped SQL files include a trailing blank line in their pinned ledger checksum.
 DATA/server/database/migrations/0017-voice-room-chat.sql whitespace=-blank-at-eof
